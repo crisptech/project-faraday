@@ -62,7 +62,7 @@ class UnlockView(QWidget):
         title = label("Faraday", "display")
         title.setAlignment(Qt.AlignCenter)
         col.addWidget(title)
-        sub = label("Your offline vault, by Pure Tech", "muted")
+        sub = label("Your offline vault, by Crisp Tech", "muted")
         sub.setAlignment(Qt.AlignCenter)
         col.addWidget(sub)
         col.addSpacing(6)

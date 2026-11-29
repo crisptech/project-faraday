@@ -1,6 +1,6 @@
 # Vault File Format Specification
 
-###### Project Faraday - Copyright (C) 2026 Pure Tech
+###### Project Faraday - Copyright (C) 2026 Crisp Tech
 
 
 Project Faraday stores all encrypted data in a single vault file. The vault file format is versioned to allow for future format changes while maintaining compatibility.

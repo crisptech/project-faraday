@@ -41,7 +41,7 @@ function New-Shortcut([string]$Path) {
     $lnk.TargetPath = Join-Path $Target "Faraday.exe"
     $lnk.WorkingDirectory = $Target
     $lnk.IconLocation = (Join-Path $Target "Faraday.exe") + ",0"
-    $lnk.Description = "Faraday offline vault by Pure Tech"
+    $lnk.Description = "Faraday offline vault by Crisp Tech"
     $lnk.Save()
 }
 $StartMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "Faraday.lnk"

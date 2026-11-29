@@ -9,7 +9,7 @@ from .. import icons, theme
 from ..context import Page, page_layout
 from ..widgets.common import Card, IconLabel, button, label
 
-GITHUB_URL = "https://github.com/puretechteam/project-faraday"
+GITHUB_URL = "https://github.com/crisptech/project-faraday"
 DISCORD_URL = "https://discord.gg/dRMRGCG9Fk"
 
 DESCRIPTION = (
@@ -62,7 +62,7 @@ class AboutPage(Page):
         names = QVBoxLayout()
         names.setSpacing(2)
         names.addWidget(label("Project Faraday", "display"))
-        names.addWidget(label(f"Version {__version__}, by Pure Tech", "muted", selectable=True))
+        names.addWidget(label(f"Version {__version__}, by Crisp Tech", "muted", selectable=True))
         top.addLayout(names, 1)
         hero.layout_.addLayout(top)
         hero.layout_.addWidget(label(DESCRIPTION, wrap=True))

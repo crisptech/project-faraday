@@ -9,9 +9,9 @@
 ![telemetry](https://img.shields.io/badge/telemetry-none-blueviolet)
 ![made](https://img.shields.io/badge/made%20by-Pure%20Tech-2ea043)
 
-Copyright © 2026 Pure Tech
+Copyright © 2026 Crisp Tech
 
-Project Faraday is a secure, offline-first credential and digital-asset vault developed and maintained by Pure Tech. It provides both a command-line interface and a native graphical application for storing passwords, cryptographic keys, and sensitive records with provably strong, locally executed cryptography.
+Project Faraday is a secure, offline-first credential and digital-asset vault developed and maintained by Crisp Tech. It provides both a command-line interface and a native graphical application for storing passwords, cryptographic keys, and sensitive records with provably strong, locally executed cryptography.
 
 ![Faraday overview](docs/screenshots/overview.png)
 
@@ -57,9 +57,9 @@ Project Faraday delivers a professionally engineered secrets-management system t
 - **Cryptocurrency holders** who need secure storage for wallets and recovery phrases
 - **Engineering and security teams** standardizing on vendor-neutral tooling
 
-## About Pure Tech
+## About Crisp Tech
 
-Pure Tech is a software company focused on privacy-respecting, security-first tooling. Project Faraday is built and supported as a maintained product: it follows a documented cryptographic specification, a versioned vault format, and an established threat model. Development prioritizes cryptographic correctness, secure file handling, and a clean, accessible user experience over convenience-driven shortcuts.
+Crisp Tech is a software company focused on privacy-respecting, security-first tooling. Project Faraday is built and supported as a maintained product: it follows a documented cryptographic specification, a versioned vault format, and an established threat model. Development prioritizes cryptographic correctness, secure file handling, and a clean, accessible user experience over convenience-driven shortcuts.
 
 ## Table of Contents
 
@@ -530,7 +530,7 @@ For manual runs against a throwaway vault, point `FARADAY_VAULTS_DIR` and `FARAD
 
 ## License
 
-Copyright © 2026 Pure Tech
+Copyright © 2026 Crisp Tech
 
 This project is licensed under the MIT License. See [LICENSE.txt](LICENSE.txt) for the full text.
 

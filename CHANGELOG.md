@@ -1,6 +1,10 @@
 # Changelog
 
-All entries are newest-first. Project Faraday is developed and maintained by Pure Tech (MIT licensed).
+All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
+
+## Unreleased
+
+- Changed: Pure Tech is now Crisp Tech. The license, author details and about text name Crisp Tech, and links point to github.com/crisptech, where the project now lives (old links still forward). The About page links to the new address.
 
 ## Version 3.0.0 - October 29, 2026
 

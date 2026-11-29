@@ -10,4 +10,4 @@
 | [Repository contents](repo-contents.md) | What belongs in the repository and what stays local |
 | [Screenshots](screenshots/) | Product screenshots used in the README (regenerate with `python scripts/make_screenshots.py`) |
 
-Faraday is developed and maintained by Pure Tech and released under the [MIT License](../LICENSE.txt).
+Faraday is developed and maintained by Crisp Tech and released under the [MIT License](../LICENSE.txt).

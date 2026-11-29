@@ -1,6 +1,6 @@
 # Security Documentation
 
-Project Faraday - Copyright (C) 2024 Pure Tech
+Project Faraday - Copyright (C) 2024 Crisp Tech
 
 ## Threat Model
 

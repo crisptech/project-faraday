@@ -12,6 +12,7 @@ from typing import Optional, List
 from .vault.manager import VaultManager, ENTRY_TYPE_REGISTRY
 from .vault.backups import BackupStore
 from .vault.security import secure_delete_file
+from .models import schema
 from .models.crypto_entry import CryptoEntry
 from .models.credential_entry import CredentialEntry
 from .generator.password import PasswordGenerator, PassphraseGenerator
@@ -152,10 +153,11 @@ def cmd_list(args):
             print(f"\nFound {len(entries)} entries in vault '{os.path.basename(vault_path)}':\n")
             for entry in entries:
                 print(f"ID: {entry.entry_id}\nType: {entry.get_entry_type()}\nNote: {entry.site_note}")
-                if isinstance(entry, CryptoEntry):
-                    print(f"Address: {entry.address}")
-                elif isinstance(entry, CredentialEntry):
-                    print(f"Username: {entry.username}")
+                # every type's own title and summary, built from fields that are never secret
+                print(f"Title: {schema.entry_title(entry)}")
+                subtitle = schema.entry_subtitle(entry)
+                if subtitle:
+                    print(f"Summary: {subtitle}")
                 print(f"Created: {entry.created}\nModified: {entry.modified}\n" + "-" * 40)
         return 0
     return _with_vault(args, _list, read_only=True)
@@ -169,10 +171,21 @@ def cmd_get(args):
             print(f"Entry not found: {args.entry_id}")
             return 1
         print(f"\nEntry ID: {entry.entry_id}\nType: {entry.get_entry_type()}\nNote: {entry.site_note}")
-        if isinstance(entry, CryptoEntry):
-            print(f"Address: {entry.address}")
-        elif isinstance(entry, CredentialEntry):
-            print(f"Username: {entry.username}\nPassword: {entry.password}")
+        spec = schema.spec_for(entry)
+        if spec is None:
+            print("This version cannot show the fields of an item it does not understand.")
+        else:
+            for f in spec.fields:
+                if f.hidden or f.key == "site_note":  # an attachment's reference; the note is above
+                    continue
+                value = getattr(entry, f.key, None)
+                text = schema.to_text(f, value)
+                if not text.strip():
+                    continue
+                if not f.secret and f.display:  # a size, a card's last four digits
+                    text = f.display(value) or text
+                # a note or an address over several lines: indented, so a line can't pass for a field
+                print(f"{f.label}: " + text.replace("\n", "\n  "))
         print(f"Created: {entry.created}\nModified: {entry.modified}")
         return 0
     return _with_vault(args, _get, read_only=True)

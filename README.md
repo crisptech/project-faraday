@@ -93,7 +93,6 @@ Crisp Tech is a software company focused on privacy-respecting, security-first t
 - **Offline-First Architecture**: Complete local operation with zero network dependencies
 - **Multi-Vault Support**: Create and manage multiple independent vaults with separate encryption keys
 - **Broad Record Support**: Store credentials, notes, cards, identities, 2FA data, Wi-Fi records, documents, API keys, emergency contacts, and crypto addresses
-- **Dual Entry Types**: Store cryptocurrency addresses and username/password credentials
 - **Action PIN Guard (Optional)**: Add an extra unlock step for sensitive actions
 - **Threat Model Panel**: In-app educational tab with local Argon2 timing and metadata-only analysis
 - **Advanced Password Generator**: Cryptographically secure generation with customizable character sets and exclusion rules
@@ -200,10 +199,10 @@ This creates `Documents\Faraday\faraday.vault` by default.
 faraday --vault my_vault.vault init
 ```
 
-Or use a relative path from the vaults directory:
+A name with a folder in it is taken as the path it is, relative to the folder you run the command from:
 
 ```bash
-faraday --vault my_vault.vault init
+faraday --vault work\team.vault init
 ```
 
 **Unlock a vault:**
@@ -262,13 +261,14 @@ faraday generate --length 24 --no-symbols --exclude "0O1l"
 
 #### List Available Vaults
 
-**List all vault files in the vaults directory:**
+**List the vault files in the vaults folder:**
 
 ```bash
 faraday --vaultlist
 ```
 
-This shows all `.vault` files in `Documents\Faraday` with their paths and sizes, making it easy to see what vaults are available.
+This shows all `.vault` files in `Documents\Faraday` (`%USERPROFILE%\Documents\Faraday`, or the folder
+`FARADAY_VAULTS_DIR` names) with their paths and sizes, making it easy to see what vaults are available.
 
 #### Multiple Vaults
 

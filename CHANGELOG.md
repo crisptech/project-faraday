@@ -4,6 +4,8 @@ All entries are newest-first. Project Faraday is developed and maintained by Cri
 
 ## Unreleased
 
+- Changed: the README and `faraday --help` now say what each command does. The vault list's help said it lists the folder you run from, while it always listed the vaults folder; `unlock`, `lock`, `generate`, `delete-vault`, `upgrade-vault`, `backup`, `list-backups` and `restore` now name what they do (and `lock` says the vault locks itself after every command), the README's Features list no longer describes ten entry types as two, and its second "relative path" example showed the same command as the first: it now shows a path with a folder in it, which is how the command reads one. Contributed by [@dongheun89](https://github.com/dongheun89).
+
 - Changed: Pure Tech is now Crisp Tech. The license, author details and about text name Crisp Tech, and links point to github.com/crisptech, where the project now lives (old links still forward). The About page links to the new address.
 
 ## Version 3.0.0 - October 29, 2026

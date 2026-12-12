@@ -248,6 +248,24 @@ faraday list --type credential
 faraday get <entry-id>
 ```
 
+`get` prints the fields of whichever type the entry is. A card, for example:
+
+```
+Entry ID: 6f1c9d0e-2b6a-4f1e-9a3c-7d5e8b0c1a2d
+Type: card
+Note: travel
+Cardholder name: Ada Lovelace
+Card number: 4111 1111 1111 1111
+Expiry month: 4
+Expiry year: 2030
+CVV: 123
+Billing ZIP: EC1A 1BB
+Created: 2026-11-25 09:12
+Modified: 2026-11-25 09:12
+```
+
+`list` names every entry by its title and summary (a card reads `Ada Lovelace  ending 1111`) and never prints a secret.
+
 **Generate a password:**
 
 ```bash

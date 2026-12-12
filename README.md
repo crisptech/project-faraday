@@ -260,11 +260,11 @@ Expiry month: 4
 Expiry year: 2030
 CVV: 123
 Billing ZIP: EC1A 1BB
-Created: 2026-11-25 09:12
-Modified: 2026-11-25 09:12
+Created: 2026-11-25 09:12:41.508214
+Modified: 2026-11-25 09:12:41.508214
 ```
 
-`list` names every entry by its title and summary (a card reads `Ada Lovelace  ending 1111`) and never prints a secret.
+`list` names every entry by its title and summary (a card reads `Ada Lovelace  ending 1111`). It prints no password, key or other secret; for a card it shows the last four digits, as the app does. A value that runs over several lines (a note, an address) is indented under its label.
 
 **Generate a password:**
 

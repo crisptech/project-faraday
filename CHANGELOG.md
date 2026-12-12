@@ -4,7 +4,7 @@ All entries are newest-first. Project Faraday is developed and maintained by Cri
 
 ## Unreleased
 
-- Fixed: `faraday get` and `faraday list` show the fields of every entry type, not only crypto and logins. `get` walks the type's own schema (a card's holder, expiry and CVV, a Wi-Fi network's SSID and security, an API key's service and environment, a document's name and size), keeps printing secrets, and skips an attachment's stored reference. `list` names each entry by its title and summary and never prints a secret. Contributed by [@dongheun89](https://github.com/dongheun89).
+- Fixed: `faraday get` and `faraday list` show the fields of every entry type, not only crypto and logins. `get` walks the type's own schema (a card's holder, expiry and CVV, a Wi-Fi network's SSID and security, an API key's service and environment, a document's name and size), keeps printing secrets, and skips an attachment's stored reference. `list` names each entry by its title and summary (`Title:` and `Summary:` lines) and prints no secret beyond a card's last four digits. If a script reads `list`, note that its `Address:` and `Username:` lines are gone: an address or username is now in the `Title:` or `Summary:` line. Contributed by [@dongheun89](https://github.com/dongheun89).
 - Changed: Pure Tech is now Crisp Tech. The license, author details and about text name Crisp Tech, and links point to github.com/crisptech, where the project now lives (old links still forward). The About page links to the new address.
 
 ## Version 3.0.0 - October 29, 2026

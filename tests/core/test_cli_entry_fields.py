@@ -73,7 +73,7 @@ def test_get_prints_every_types_own_fields(vault, monkeypatch, capsys):
         "credential": ["Username: ada", "Password: pw-login-1", "Website: https://github.com"],
         "card": ["Cardholder name: Ada Lovelace", "Card number: 4111111111111111", "Expiry month: 4",
                  "Expiry year: 2030", "CVV: 456", "Billing ZIP: EC1A"],
-        "identity": ["Full name: Ada Lovelace", "Email: ada@example.com", "Address: 1 Main St\nLondon"],
+        "identity": ["Full name: Ada Lovelace", "Email: ada@example.com", "Address: 1 Main St\n  London"],
         "secure_note": ["Title: Engine notes", "Content: the first program"],
         "crypto": ["Address: bc1qexampleaddress"],
         "api_key": ["Service: maps", "Environment: prod", "API key: key-1", "API secret: secret-1"],
@@ -81,7 +81,7 @@ def test_get_prints_every_types_own_fields(vault, monkeypatch, capsys):
                      "Type: application/pdf"],
         "wifi": ["Network name (SSID): HomeNet", "Password: wifi-pw", "Security: WPA3"],
         "two_factor": ["Service: bank", "Authenticator secret: JBSWY3DPEHPK3PXP",
-                       "Backup codes: alpha-code\nbeta-code"],
+                       "Backup codes: alpha-code\n  beta-code"],
         "emergency_contact": ["Name: Grace Hopper", "Relationship: friend", "Phone: +1 202 555 0100",
                               "Medical notes: none", "Instructions: call first"],
     }
@@ -109,3 +109,12 @@ def test_list_names_each_entry_and_never_prints_a_secret(vault, monkeypatch, cap
     for type_secrets in SECRETS.values():
         for secret in type_secrets:
             assert secret not in body, f"list printed a secret: {secret!r}"
+
+
+def test_get_indents_the_later_lines_of_a_multiline_value(vault, monkeypatch, capsys):
+    path, entries = vault
+    identity = next(e for e in entries if e.get_entry_type() == "identity")
+    out = _out(monkeypatch, capsys, path, "get", identity.entry_id)
+    # "London" sits under its label, so a script reading "Label: value" lines can't take it for a field
+    assert "\n  London" in out
+    assert "\nLondon" not in out

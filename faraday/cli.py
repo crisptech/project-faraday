@@ -184,7 +184,8 @@ def cmd_get(args):
                     continue
                 if not f.secret and f.display:  # a size, a card's last four digits
                     text = f.display(value) or text
-                print(f"{f.label}: {text}")
+                # a note or an address over several lines: indented, so a line can't pass for a field
+                print(f"{f.label}: " + text.replace("\n", "\n  "))
         print(f"Created: {entry.created}\nModified: {entry.modified}")
         return 0
     return _with_vault(args, _get, read_only=True)

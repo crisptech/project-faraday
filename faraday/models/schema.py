@@ -382,6 +382,8 @@ TYPES: Tuple[TypeSpec, ...] = (
 
 # Backup codes are recovery secrets: hide them like one even though they are a list.
 REGISTRY: Dict[str, TypeSpec] = {t.type_id: t for t in TYPES}
+# The types in the order they are listed, for the command line and anything else that offers them.
+TYPE_IDS: Tuple[str, ...] = tuple(t.type_id for t in TYPES)
 SECRET_LIST_FIELDS = {("two_factor", "backup_codes")}
 
 

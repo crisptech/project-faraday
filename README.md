@@ -224,6 +224,24 @@ faraday add-crypto "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa" --note "Bitcoin main wal
 faraday add-credential "username" "password" --note "My bank account"
 ```
 
+**Add any type of entry** (`credential`, `card`, `identity`, `secure_note`, `crypto`, `api_key`, `wifi`,
+`two_factor`, `emergency_contact`, `document`). The fields are the ones `faraday get` prints for that type:
+
+```bash
+faraday add --type card \
+  --field cardholder_name="Ada Lovelace" \
+  --field expiration_month=4 --field expiration_year=2030
+```
+
+A secret is never taken as an argument, where it would sit in the shell's history and the process list:
+`faraday` asks for it at a hidden prompt (`Card number:`), or reads it from standard input with
+`--secret-from-stdin`. A field that holds several lines, such as a type's backup codes, takes one per line
+and ends at an empty line. A document is encrypted from the file you name:
+
+```bash
+faraday add --type document --file passport.pdf --field category="ID / Driver License"
+```
+
 **List all entries:**
 
 ```bash

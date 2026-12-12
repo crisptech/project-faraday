@@ -12,6 +12,7 @@ from typing import Optional, List
 from .vault.manager import VaultManager, ENTRY_TYPE_REGISTRY
 from .vault.backups import BackupStore
 from .vault.security import secure_delete_file
+from .models import schema
 from .models.crypto_entry import CryptoEntry
 from .models.credential_entry import CredentialEntry
 from .generator.password import PasswordGenerator, PassphraseGenerator
@@ -140,6 +141,112 @@ def cmd_add_credential(args):
         print(f"Credential entry added to vault '{os.path.basename(vault_path)}': {entry.entry_id}")
         return 0
     return _with_vault(args, _add)
+
+
+def cmd_add(args):
+    """Add an entry of any type, from the fields the type's schema names."""
+    def _add(manager, vault_path):
+        spec = schema.REGISTRY.get(args.type)
+        if spec is None:
+            print(f"No entry type called '{args.type}'. The types are: {', '.join(schema.TYPE_IDS)}")
+            return 1
+        try:
+            values = _field_values(spec, args.field)
+            _ask_secrets(spec, values, args.secret_from_stdin)
+        except ValueError as problem:
+            print(problem)
+            return 1
+        filename = getattr(args, "file", None)
+        if spec.type_id == "document":
+            if not filename:
+                print(f"{spec.label} entries need --file PATH: the file is encrypted into the vault.")
+                return 1
+            size = os.path.getsize(filename)
+            if size > schema.MAX_DOCUMENT_BYTES:
+                print(f"That file is {size:,} bytes; the largest {spec.label.lower()} this vault holds is "
+                      f"{schema.MAX_DOCUMENT_BYTES:,}.")
+                return 1
+            entry = manager.add_document(filename, category=values.get("category") or "General",
+                                         site_note=values.get("site_note", ""))
+        elif filename:
+            print(f"--file is only for documents; {spec.plural.lower()} are made from fields.")
+            return 1
+        elif not spec.creatable:
+            print(f"{spec.plural} cannot be made from the command line.")
+            return 1
+        else:
+            errors, warnings = spec.validate(values)
+            for key, message in warnings.items():
+                print(f"Note: {message}")
+            if errors:
+                print("; ".join(errors.values()))
+                return 1
+            try:
+                entry = spec.build(values)
+            except ValueError as problem:
+                print(problem)
+                return 1
+            manager.add_entry(entry)
+        print(f"{spec.label} added to vault '{os.path.basename(vault_path)}': {entry.entry_id}")
+        return 0
+    return _with_vault(args, _add)
+
+
+def _field_values(spec, pairs):
+    """The `name=value` arguments as editor values, refusing names the type doesn't have and secrets.
+
+    A secret on the command line would sit in the shell's history and in the process list, so it is asked
+    for at the prompt (`--secret-from-stdin` reads it from there instead).
+    """
+    values = {}
+    for pair in pairs or ():
+        key, equals, value = pair.partition("=")
+        key = key.strip()
+        if not equals or not key:
+            raise ValueError(f"--field takes name=value, not '{pair}'")
+        try:
+            field = spec.field(key)
+        except KeyError:
+            names = ", ".join(f.key for f in spec.editable_fields)
+            raise ValueError(f"{spec.label} has no field called '{key}'. Its fields are: {names}") from None
+        if not field.editable:
+            raise ValueError(f"'{key}' is filled in by the vault and can't be set")
+        if schema.is_secret(spec.type_id, field):
+            raise ValueError(f"'{key}' is a secret: it is asked for at the prompt, or sent with "
+                             f"--secret-from-stdin, and never put on the command line")
+        values[key] = value
+    return values
+
+
+def _ask_secrets(spec, values, from_stdin: bool) -> None:
+    """Fill every secret field, at a hidden prompt or from standard input.
+
+    A field that holds several values (a type's backup codes) takes them one per line, ending at an
+    empty line, so the prompt never puts them on the command line either.
+    """
+    for field in spec.editable_fields:
+        if not schema.is_secret(spec.type_id, field):
+            continue
+        if field.kind == schema.LINES:
+            lines = []
+            while True:
+                line = _one_secret(field, from_stdin, "one per line, an empty line to finish")
+                if not line:
+                    break
+                lines.append(line)
+            values[field.key] = lines
+        else:
+            values[field.key] = _one_secret(field, from_stdin, "")
+
+
+def _one_secret(field, from_stdin: bool, note: str) -> str:
+    if from_stdin:
+        line = sys.stdin.readline()
+        if not line:
+            raise ValueError(f"--secret-from-stdin needs a line for {field.label}")
+        return line.rstrip("\r\n")
+    prompt = f"{field.label}" + (f" ({note})" if note else "") + ": "
+    return getpass.getpass(prompt)
 
 
 def cmd_list(args):
@@ -306,6 +413,15 @@ def main():
     add_crypto_parser.set_defaults(func=cmd_add_crypto)
     add_crypto_parser.add_argument("address", help="Cryptocurrency address")
     add_crypto_parser.add_argument("--note", help="Site/service note")
+    add_parser = subparsers.add_parser("add", help="Add an entry of any type (see --type)")
+    add_parser.set_defaults(func=cmd_add)
+    add_parser.add_argument("--type", required=True, metavar="TYPE",
+                            help="Entry type: " + ", ".join(schema.TYPE_IDS))
+    add_parser.add_argument("--field", action="append", metavar="NAME=VALUE",
+                            help="A field value; repeat for each one (secrets are asked for instead)")
+    add_parser.add_argument("--secret-from-stdin", action="store_true",
+                            help="Read each secret field from standard input, one line each")
+    add_parser.add_argument("--file", metavar="PATH", help="The file to encrypt, for a --type document")
     add_cred_parser = subparsers.add_parser("add-credential", help="Add username/password entry")
     add_cred_parser.set_defaults(func=cmd_add_credential)
     add_cred_parser.add_argument("username", help="Username")

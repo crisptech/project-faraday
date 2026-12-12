@@ -4,6 +4,8 @@ All entries are newest-first. Project Faraday is developed and maintained by Cri
 
 ## Unreleased
 
+- Added: `faraday add --type TYPE` makes an entry of any type from the command line, driven by the type's own schema (`--field name=value`, repeatable, with the same validation and messages the window shows). A secret is never taken as an argument: it is asked for at a hidden prompt, or read from standard input with `--secret-from-stdin`, so it never reaches the shell's history or the process list; a field of several lines (a type's backup codes) takes one per line and ends at an empty line. `faraday add --type document --file PATH` encrypts a file into the vault, refusing one over the document size limit. `add-crypto` and `add-credential` are unchanged. Contributed by [@dongheun89](https://github.com/dongheun89).
+
 - Changed: Pure Tech is now Crisp Tech. The license, author details and about text name Crisp Tech, and links point to github.com/crisptech, where the project now lives (old links still forward). The About page links to the new address.
 
 ## Version 3.0.0 - October 29, 2026

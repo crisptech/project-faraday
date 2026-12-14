@@ -307,7 +307,7 @@ def cmd_restore(args):
 def main():
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(description="Project Faraday - Offline Password Vault", prog="faraday")
-    parser.add_argument("--vault", dest="vault_path", help="Vault file. A bare name such as work.vault means the vaults folder (Documents\\Faraday\\work.vault); a path with a folder in it is used as given. Default: faraday.vault.")
+    parser.add_argument("--vault", dest="vault_path", help="Vault file. A bare name such as work.vault is that file in the folder you run from if it exists there, otherwise in the vaults folder (Documents\\Faraday\\work.vault); a path with a folder in it is used as given. Default: faraday.vault in the vaults folder.")
     parser.add_argument("--vaultlist", action="store_true", help="List the vault files in the vaults folder")
     subparsers = parser.add_subparsers(dest="command", help="What to do (each command has --help of its own)")
     
@@ -341,10 +341,10 @@ def main():
     gen_parser.add_argument("--words", type=int, help="Generate a passphrase with this many words instead")
     lock_parser = subparsers.add_parser("lock", help="Say that the vault is locked (every command locks it after it runs)")
     lock_parser.set_defaults(func=cmd_lock)
-    delete_parser = subparsers.add_parser("delete-vault", help="Delete the vault file, after asking for its name")
+    delete_parser = subparsers.add_parser("delete-vault", help="Delete the vault file after you confirm: yes/no, or with --secure, its file name")
     delete_parser.set_defaults(func=cmd_delete_vault)
     delete_parser.add_argument("--secure", action="store_true", help="Use secure deletion (multiple overwrite passes)")
-    upgrade_parser = subparsers.add_parser("upgrade-vault", help="Re-encrypt the vault with stronger Argon2 parameters")
+    upgrade_parser = subparsers.add_parser("upgrade-vault", help="Re-encrypt the vault with a fresh salt and the Argon2 settings of --security-level (standard, the default, is what a new vault gets)")
     upgrade_parser.set_defaults(func=cmd_upgrade_vault)
     upgrade_parser.add_argument("--security-level", choices=["low", "standard", "high", "maximum"], help="Security level for upgrade (default: standard)")
     backup_parser = subparsers.add_parser("backup", help="Copy the vault and its attachments into a new folder, then check the copy")

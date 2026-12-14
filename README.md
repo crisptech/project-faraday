@@ -199,10 +199,11 @@ This creates `Documents\Faraday\faraday.vault` by default.
 faraday --vault my_vault.vault init
 ```
 
-A name with a folder in it is taken as the path it is, relative to the folder you run the command from:
+A bare name is that file in the folder you run the command from if it exists there, otherwise in the vaults folder. A name with a folder in it is taken as the path it is, relative to the folder you run the command from; the folder must already exist:
 
 ```bash
-faraday --vault work\team.vault init
+mkdir work
+faraday --vault work/team.vault init
 ```
 
 **Unlock a vault:**
@@ -285,8 +286,8 @@ faraday generate --length 24 --no-symbols --exclude "0O1l"
 faraday --vaultlist
 ```
 
-This shows all `.vault` files in `Documents\Faraday` (`%USERPROFILE%\Documents\Faraday`, or the folder
-`FARADAY_VAULTS_DIR` names) with their paths and sizes, making it easy to see what vaults are available.
+This shows all `.vault` files in `Documents\Faraday` (in your Documents folder, wherever Windows keeps it,
+for example in OneDrive; or in the folder `FARADAY_VAULTS_DIR` names) with their paths and sizes, making it easy to see what vaults are available.
 
 #### Multiple Vaults
 

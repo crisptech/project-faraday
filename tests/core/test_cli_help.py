@@ -55,7 +55,9 @@ def test_the_readme_keeps_one_example_of_a_relative_path():
     text = (REPO / "README.md").read_text(encoding="utf-8")
     assert "Dual Entry Types" not in text  # it described ten types as two
     assert text.count("faraday --vault my_vault.vault init") == 1
-    assert "faraday --vault work\\team.vault init" in text
+    assert "faraday --vault work/team.vault init" in text  # / is a folder in bash and on Windows
+    assert "work\\team.vault" not in text  # \t is not a folder separator in a bash block
+    assert "%USERPROFILE%" not in text  # Documents may be redirected (OneDrive); paths.documents_dir follows it
 
 
 def test_the_help_says_where_a_bare_vault_name_goes():
@@ -63,3 +65,32 @@ def test_the_help_says_where_a_bare_vault_name_goes():
     text = parser.format_help()
     assert "Documents\\Faraday" in text
     assert "used as given" in text
+
+
+def _command_help(name):
+    parser = _parser_help()
+    subparsers = next(a for a in parser._actions if isinstance(a, cli.argparse._SubParsersAction))
+    return next(a.help for a in subparsers._choices_actions if a.dest == name)
+
+
+def test_delete_vault_help_names_both_confirmations():
+    text = _command_help("delete-vault")
+    assert "yes/no" in text  # without --secure
+    assert "--secure" in text and "name" in text  # with it
+
+
+def test_upgrade_vault_help_does_not_promise_stronger_settings():
+    text = _command_help("upgrade-vault")
+    # standard equals a new vault's settings, and --security-level low is weaker
+    assert "stronger" not in text
+    assert "fresh salt" in text and "--security-level" in text
+
+
+def test_a_bare_vault_name_in_the_current_folder_is_used_first(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "here.vault").write_bytes(b"x")
+    args = cli.argparse.Namespace(vault_path="here.vault")
+    assert cli._get_vault_path(args) == "here.vault"
+    args = cli.argparse.Namespace(vault_path="elsewhere.vault")
+    assert cli._get_vault_path(args) == os.path.join(cli.get_vaults_directory(), "elsewhere.vault")
+    assert "folder you run from" in _parser_help().format_help()

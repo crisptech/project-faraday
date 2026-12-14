@@ -94,3 +94,12 @@ def test_a_bare_vault_name_in_the_current_folder_is_used_first(tmp_path, monkeyp
     args = cli.argparse.Namespace(vault_path="elsewhere.vault")
     assert cli._get_vault_path(args) == os.path.join(cli.get_vaults_directory(), "elsewhere.vault")
     assert "folder you run from" in _parser_help().format_help()
+
+
+def test_the_add_command_is_in_the_help_and_the_readme():
+    assert "Add an entry of any type" in _command_help("add")
+    text = (REPO / "README.md").read_text(encoding="utf-8")
+    working = text.split("### Working with Entries", 1)[1].split("## ", 1)[0]
+    assert "faraday add --type" in working
+    # the README's own note on a bare --vault name agrees with _get_vault_path
+    assert "also means a file in that folder" not in text

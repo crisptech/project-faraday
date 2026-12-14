@@ -143,6 +143,180 @@ def cmd_add_credential(args):
     return _with_vault(args, _add)
 
 
+def cmd_add(args):
+    """Add an entry of any type, from the fields the type's schema names.
+
+    The type, the fields and the file are checked before the master password is asked for, so a typo
+    costs no unlock."""
+    spec = schema.REGISTRY.get(args.type)
+    if spec is None:
+        print(f"No entry type called '{args.type}'. The types are: {', '.join(schema.TYPE_IDS)}")
+        return 1
+    try:
+        values = _field_values(spec, args.field)
+    except ValueError as problem:
+        print(problem)
+        return 1
+    filename = getattr(args, "file", None)
+    if spec.type_id == "document":
+        if not filename:
+            print(f"{spec.label} entries need --file PATH: the file is encrypted into the vault.")
+            return 1
+        if not os.path.isfile(filename):
+            print(f"No such file: {filename}")
+            return 1
+        size = os.path.getsize(filename)
+        if size > schema.MAX_DOCUMENT_BYTES:
+            print(f"That file is {size:,} bytes; the largest {spec.label.lower()} this vault holds is "
+                  f"{schema.MAX_DOCUMENT_BYTES:,}.")
+            return 1
+    elif filename:
+        print(f"--file is only for documents; {spec.plural.lower()} are made from fields.")
+        return 1
+    elif not spec.creatable:
+        print(f"{spec.plural} cannot be made from the command line.")
+        return 1
+
+    def _add(manager, vault_path):
+        if spec.type_id == "document":
+            entry = manager.add_document(filename, category=values.get("category") or "General",
+                                         site_note=values.get("site_note", ""))
+        else:
+            try:
+                _ask_secrets(spec, values, args.secret_from_stdin)
+            except ValueError as problem:
+                print(problem)
+                return 1
+            errors, warnings = spec.validate(values)
+            for key, message in warnings.items():
+                print(f"Note: {message}")
+            if errors:
+                print("; ".join(errors.values()))
+                return 1
+            try:
+                entry = spec.build(values)
+            except ValueError as problem:
+                print(problem)
+                return 1
+            manager.add_entry(entry)
+        print(f"{spec.label} added to vault '{os.path.basename(vault_path)}': {entry.entry_id}")
+        return 0
+    return _with_vault(args, _add)
+
+
+def _field_values(spec, pairs):
+    """The `name=value` arguments as editor values, refusing names the type doesn't have, secrets, and a
+    name given twice.
+
+    A secret on the command line would sit in the shell's history and in the process list, so it is asked
+    for at the prompt (`--secret-from-stdin` reads it from there instead).
+    """
+    values = {}
+    for pair in pairs or ():
+        key, equals, value = pair.partition("=")
+        key = key.strip()
+        if not equals or not key:
+            raise ValueError(f"--field takes name=value, not '{pair}'")
+        try:
+            field = spec.field(key)
+        except KeyError:
+            names = ", ".join(f.key for f in spec.editable_fields if not schema.is_secret(spec.type_id, f))
+            raise ValueError(f"{spec.label} has no field called '{key}'. Its fields are: {names}") from None
+        if not field.editable:
+            raise ValueError(f"'{key}' is filled in by the vault and can't be set")
+        if schema.is_secret(spec.type_id, field):
+            raise ValueError(f"'{key}' is a secret: it is asked for at the prompt, or sent with "
+                             f"--secret-from-stdin, and never put on the command line")
+        if key in values:
+            raise ValueError(f"--field {key} is given twice")
+        values[key] = value
+    return values
+
+
+# a secret that holds several lines: a secure note's content, a type's backup codes
+_SEVERAL_LINES = (schema.SECRET_MULTILINE, schema.LINES)
+
+
+def _secret_fields(spec):
+    """The type's secrets in the order they are read; one that holds several lines comes last."""
+    fields = [f for f in spec.editable_fields if schema.is_secret(spec.type_id, f)]
+    several = [f for f in fields if f.kind in _SEVERAL_LINES]
+    if several and (len(several) > 1 or fields[-1] is not several[0]):
+        raise RuntimeError(f"{spec.type_id}: a secret with several lines must be the type's last secret")
+    return fields
+
+
+def _ask_secrets(spec, values, from_stdin: bool) -> None:
+    """Fill every secret field, at a hidden prompt or from standard input, in the type's field order.
+
+    From standard input each one-line secret takes one line (an empty line leaves an optional one empty),
+    and a secret with several lines takes everything after them, up to the end of the input. At the prompt
+    a secret with several lines is typed one line at a time and ends at an empty line.
+    """
+    fields = _secret_fields(spec)
+    if not fields:
+        return
+    if from_stdin and sys.stdin.isatty():
+        # typed at a terminal, the secret would show as it is typed: ask at hidden prompts instead
+        print("Standard input is a terminal, so the secrets are asked for at hidden prompts.", file=sys.stderr)
+        from_stdin = False
+    if from_stdin:
+        _read_secrets(spec, fields, values, _stdin_lines())
+        return
+    for field in fields:
+        if field.kind in _SEVERAL_LINES:
+            lines = []
+            while True:
+                line = getpass.getpass(f"{field.label} (one line at a time, an empty line to finish): ")
+                if not line:
+                    break
+                lines.append(line)
+            values[field.key] = lines if field.kind == schema.LINES else "\n".join(lines)
+        else:
+            values[field.key] = getpass.getpass(f"{field.label}: ")
+
+
+def _stdin_lines() -> list:
+    """Standard input as UTF-8 lines, whatever the console's code page; a byte-order mark is dropped."""
+    data = sys.stdin.buffer.read()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as problem:
+        raise ValueError(f"--secret-from-stdin reads UTF-8, and standard input isn't ({problem.reason} at "
+                         f"byte {problem.start}); nothing was saved") from None
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()  # the newline that ends the last line
+    return lines
+
+
+def _read_secrets(spec, fields, values, lines) -> None:
+    for field in fields:
+        if field.kind == schema.LINES:
+            values[field.key] = [line for line in lines if line.strip()]
+            lines = []
+        elif field.kind == schema.SECRET_MULTILINE:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            values[field.key] = "\n".join(lines)
+            lines = []
+        else:
+            if not lines:
+                raise ValueError(f"Standard input ended before {field.label}: --secret-from-stdin takes "
+                                 f"{_secret_order(fields)}; nothing was saved")
+            values[field.key] = lines.pop(0)
+    extra = [line for line in lines if line.strip()]
+    if extra:
+        raise ValueError(f"Standard input has {len(extra)} more line(s) than {spec.label} has secrets for "
+                         f"({_secret_order(fields)}); nothing was saved")
+
+
+def _secret_order(fields) -> str:
+    return ", then ".join(
+        f"{f.label} (the rest of the input)" if f.kind in _SEVERAL_LINES else f"{f.label} (one line)"
+        for f in fields)
+
+
 def cmd_list(args):
     """List entries."""
     def _list(manager, vault_path):
@@ -319,7 +493,18 @@ def main():
     add_crypto_parser.set_defaults(func=cmd_add_crypto)
     add_crypto_parser.add_argument("address", help="Cryptocurrency address")
     add_crypto_parser.add_argument("--note", help="Site/service note")
-    add_cred_parser = subparsers.add_parser("add-credential", help="Add a login (username and password)")
+    add_parser = subparsers.add_parser("add", help="Add an entry of any type (--type), with its secrets asked for at hidden prompts")
+    add_parser.set_defaults(func=cmd_add)
+    add_parser.add_argument("--type", required=True, metavar="TYPE",
+                            help="Entry type: " + ", ".join(schema.TYPE_IDS))
+    add_parser.add_argument("--field", action="append", metavar="NAME=VALUE",
+                            help="A field value; repeat for each one (secrets are asked for instead)")
+    add_parser.add_argument("--secret-from-stdin", action="store_true",
+                            help="Read the secrets from standard input as UTF-8, in the type's order: one line "
+                            "each (an empty line leaves an optional one empty), and a note's content or backup "
+                            "codes take the rest of the input")
+    add_parser.add_argument("--file", metavar="PATH", help="The file to encrypt, for a --type document")
+    add_cred_parser = subparsers.add_parser("add-credential", help="Add a login (username and password, both as arguments; add --type credential asks for the password)")
     add_cred_parser.set_defaults(func=cmd_add_credential)
     add_cred_parser.add_argument("username", help="Username")
     add_cred_parser.add_argument("password", help="Password")

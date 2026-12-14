@@ -224,6 +224,48 @@ faraday add-crypto "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa" --note "Bitcoin main wal
 faraday add-credential "username" "password" --note "My bank account"
 ```
 
+`add-credential` takes the password as an argument, where it sits in the shell's history and the process
+list; it is kept for existing scripts. `faraday add --type credential` (below) asks for it instead.
+
+**Add any type of entry.** `--type` names the type and `--field name=value` sets each field, by the
+names in this table (the labels `faraday get` prints are for reading, not for `--field`):
+
+| `--type` | `--field` names | Secrets, in the order they are read |
+| --- | --- | --- |
+| `credential` | `site_note`, `username`, `url`, `notes` | Password |
+| `card` | `cardholder_name`, `expiration_month`, `expiration_year`, `billing_zip`, `site_note` | Card number, then CVV |
+| `identity` | `full_name`, `email`, `phone`, `date_of_birth`, `address`, `site_note` | Social Security number |
+| `secure_note` | `title`, `site_note` | Content (the rest of the input) |
+| `crypto` | `address`, `site_note` | none |
+| `api_key` | `service_name`, `environment`, `notes`, `site_note` | API key, then API secret |
+| `wifi` | `network_name`, `security_type`, `site_note` | Password |
+| `two_factor` | `service_name`, `site_note` | Authenticator secret, then backup codes (the rest of the input) |
+| `emergency_contact` | `contact_name`, `relationship`, `phone`, `email`, `address`, `medical_notes`, `instructions`, `site_note` | none |
+| `document` | `category`, `site_note` (and `--file PATH`) | none |
+
+```bash
+faraday add --type card \
+  --field cardholder_name="Ada Lovelace" \
+  --field expiration_month=4 --field expiration_year=2030
+```
+
+`add` never takes a secret as an argument. It asks for each one at a hidden prompt (`Card number:`), in the
+order the table gives; a note's content or backup codes are typed a line at a time and end at an empty
+line. With `--secret-from-stdin` it reads them from standard input instead, as UTF-8: each one-line
+secret takes one line, an empty line leaves an optional one empty, and a note's content or backup codes
+take the rest of the input, up to its end. Lines left over are refused rather than dropped, and nothing is
+saved. If standard input is a terminal, the hidden prompts are used.
+
+```bash
+printf 'JBSWY3DPEHPK3PXP\ncode-1\ncode-2\n' | faraday add --type two_factor --field service_name=bank --secret-from-stdin
+```
+
+A document is encrypted from the file you name:
+
+```bash
+faraday add --type document --file passport.pdf --field category="ID / Driver License"
+```
+
 **List all entries:**
 
 ```bash

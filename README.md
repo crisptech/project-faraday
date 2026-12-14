@@ -93,7 +93,6 @@ Crisp Tech is a software company focused on privacy-respecting, security-first t
 - **Offline-First Architecture**: Complete local operation with zero network dependencies
 - **Multi-Vault Support**: Create and manage multiple independent vaults with separate encryption keys
 - **Broad Record Support**: Store credentials, notes, cards, identities, 2FA data, Wi-Fi records, documents, API keys, emergency contacts, and crypto addresses
-- **Dual Entry Types**: Store cryptocurrency addresses and username/password credentials
 - **Action PIN Guard (Optional)**: Add an extra unlock step for sensitive actions
 - **Threat Model Panel**: In-app educational tab with local Argon2 timing and metadata-only analysis
 - **Advanced Password Generator**: Cryptographically secure generation with customizable character sets and exclusion rules
@@ -200,10 +199,11 @@ This creates `Documents\Faraday\faraday.vault` by default.
 faraday --vault my_vault.vault init
 ```
 
-Or use a relative path from the vaults directory:
+A bare name is that file in the folder you run the command from if it exists there, otherwise in the vaults folder. A name with a folder in it is taken as the path it is, relative to the folder you run the command from; the folder must already exist:
 
 ```bash
-faraday --vault my_vault.vault init
+mkdir work
+faraday --vault work/team.vault init
 ```
 
 **Unlock a vault:**
@@ -322,13 +322,14 @@ faraday generate --length 24 --no-symbols --exclude "0O1l"
 
 #### List Available Vaults
 
-**List all vault files in the vaults directory:**
+**List the vault files in the vaults folder:**
 
 ```bash
 faraday --vaultlist
 ```
 
-This shows all `.vault` files in `Documents\Faraday` with their paths and sizes, making it easy to see what vaults are available.
+This shows all `.vault` files in `Documents\Faraday` (in your Documents folder, wherever Windows keeps it,
+for example in OneDrive; or in the folder `FARADAY_VAULTS_DIR` names) with their paths and sizes, making it easy to see what vaults are available.
 
 #### Multiple Vaults
 
@@ -469,7 +470,10 @@ faraday list --type credential
 # Get full details of a specific entry
 faraday get <entry-id-from-list>
 
-# Add entry with note
+# Add an entry of any type; its secrets are asked for at hidden prompts
+faraday add --type wifi --field network_name=HomeNet --field security_type=WPA3
+
+# Add entry with note (add-credential takes the password as an argument)
 faraday add-credential "john@example.com" "mypassword123" --note "Email account"
 faraday add-crypto "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh" --note "Bitcoin wallet"
 ```
@@ -489,7 +493,8 @@ Vault files are encrypted and stored locally. The format is versioned; see the [
 - **Settings, recent vaults, action PIN, access log**: `%LOCALAPPDATA%\FaradayVault\` on Windows
   (`~/.config/FaradayVault/` elsewhere). Set `FARADAY_APPDATA` to use a different folder.
 - **Default CLI vault**: `Documents\Faraday\faraday.vault` (if no `--vault` flag is used; a bare
-  `--vault name.vault` also means a file in that folder)
+  `--vault name.vault` means that file in the folder you run from if it exists there, otherwise in the
+  vaults folder)
 
 ## Backups
 

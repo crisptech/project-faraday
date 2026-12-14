@@ -5,8 +5,10 @@ is asked for and never taken from the command line, and that a bad field name or
 the message the window shows.
 """
 
+import io
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -42,14 +44,28 @@ SECRETS = {
 SECRET_LINES = {"two_factor": {"backup_codes": ["alpha-code", "beta-code"]}}
 
 
-def _run(monkeypatch, argv, answers=(), stdin=""):
-    """Run the CLI with the master password and the hidden-prompt answers given, as the terminal would."""
+class _Pipe(io.TextIOWrapper):
+    """Piped standard input as Windows gives it: bytes, decoded as cp1252 by default."""
+
+    def __init__(self, data: bytes, tty: bool = False):
+        super().__init__(io.BytesIO(data), encoding="cp1252")
+        self._tty = tty
+
+    def isatty(self):
+        return self._tty
+
+
+def _run(monkeypatch, argv, answers=(), stdin=None, tty=False):
+    """Run the CLI with the master password and the hidden-prompt answers given, as the terminal would.
+
+    stdin is text (sent as UTF-8) or bytes, piped the way Windows pipes it."""
     monkeypatch.setattr(sys, "argv", ["faraday"] + argv)
     monkeypatch.setattr(cli, "get_password", lambda prompt="": PASSWORD)
     replies = iter(answers)
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": next(replies))
-    if stdin:
-        monkeypatch.setattr(sys, "stdin", __import__("io").StringIO(stdin))
+    if stdin is not None:
+        data = stdin.encode("utf-8") if isinstance(stdin, str) else stdin
+        monkeypatch.setattr(sys, "stdin", _Pipe(data, tty))
     return cli.main()
 
 
@@ -66,6 +82,8 @@ def _answers(type_id):
             continue
         if type_id in SECRET_LINES and field.key in SECRET_LINES[type_id]:
             answers += [*SECRET_LINES[type_id][field.key], ""]
+        elif field.kind == schema.SECRET_MULTILINE:  # typed a line at a time, ending at an empty one
+            answers += [SECRETS[type_id][field.key], ""]
         else:
             answers.append(SECRETS[type_id][field.key])
     return answers
@@ -182,3 +200,121 @@ def test_a_file_is_refused_for_a_type_made_of_fields(vault, monkeypatch, capsys,
                 answers=["body"])
     assert code == 1
     assert "--file is only for documents" in capsys.readouterr().out
+
+
+def _only(manager, type_id):
+    entries = [e for e in manager.list_entries() if e.get_entry_type() == type_id]
+    assert len(entries) == 1
+    return entries[0]
+
+
+def _no_entries(reopen, vault):
+    assert reopen(vault).list_entries() == []
+
+
+def test_a_piped_secret_is_read_as_utf8_whatever_the_code_page(vault, reopen, monkeypatch):
+    # Windows decodes a pipe as cp1252: reading text would store "pÃ¤sswÃ¶rd-..." (17 characters)
+    secret = "pässwörd-日本"
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "credential", "--field", "username=u",
+                              "--secret-from-stdin"], stdin=secret.encode("utf-8") + b"\n") == 0
+    assert _only(reopen(vault), "credential").password == secret
+
+
+def test_a_byte_order_mark_is_not_part_of_the_secret(vault, reopen, monkeypatch):
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "credential", "--field", "username=u",
+                              "--secret-from-stdin"], stdin=b"\xef\xbb\xbfpw-1\r\n") == 0
+    assert _only(reopen(vault), "credential").password == "pw-1"
+
+
+def test_stdin_that_is_not_utf8_is_refused(vault, reopen, monkeypatch, capsys):
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "credential", "--field", "username=u",
+                              "--secret-from-stdin"], stdin=b"p\xe4ssword\n") == 1
+    assert "reads UTF-8" in capsys.readouterr().out
+    _no_entries(reopen, vault)
+
+
+def test_a_piped_note_keeps_every_line(vault, reopen, monkeypatch):
+    content = "SEC-note-line1\nSEC-note-line2\n\nafter a blank line"
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "secure_note", "--field", "title=Recovery",
+                              "--secret-from-stdin"], stdin=content + "\n") == 0
+    assert _only(reopen(vault), "secure_note").content == content
+
+
+def test_a_note_typed_at_the_prompt_keeps_every_line(vault, reopen, monkeypatch):
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "secure_note", "--field", "title=Recovery"],
+                answers=["line one", "line two", ""]) == 0
+    assert _only(reopen(vault), "secure_note").content == "line one\nline two"
+
+
+def test_lines_left_over_on_stdin_are_refused_not_dropped(vault, reopen, monkeypatch, capsys):
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "credential", "--field", "username=u",
+                              "--secret-from-stdin"], stdin="pw-1\nsomething else\n") == 1
+    out = capsys.readouterr().out
+    assert "1 more line(s)" in out and "Password (one line)" in out
+    _no_entries(reopen, vault)
+
+
+def test_stdin_that_ends_early_names_what_it_takes(vault, reopen, monkeypatch, capsys):
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "card", "--field", "cardholder_name=Ada",
+                              "--field", "expiration_month=4", "--field", "expiration_year=2030",
+                              "--secret-from-stdin"], stdin="4111111111111111\n") == 1
+    out = capsys.readouterr().out
+    assert "ended before CVV" in out
+    _no_entries(reopen, vault)
+
+
+def test_backup_codes_end_at_the_end_of_stdin(vault, reopen, monkeypatch):
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "two_factor", "--field", "service_name=bank",
+                              "--secret-from-stdin"], stdin="JBSWY3DPEHPK3PXP\ncode1\ncode2\n") == 0
+    entry = _only(reopen(vault), "two_factor")
+    assert entry.totp_secret == "JBSWY3DPEHPK3PXP"
+    assert entry.backup_codes == ["code1", "code2"]
+
+
+def test_an_empty_line_leaves_an_optional_secret_empty(vault, reopen, monkeypatch):
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "api_key", "--field", "service_name=maps",
+                              "--secret-from-stdin"], stdin="key-1\n\n") == 0
+    entry = _only(reopen(vault), "api_key")
+    assert entry.api_key == "key-1" and not entry.api_secret
+
+
+def test_stdin_at_a_terminal_asks_at_hidden_prompts(vault, reopen, monkeypatch, capsys):
+    # reading the terminal directly would echo the secret as it is typed
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "credential", "--field", "username=u",
+                              "--secret-from-stdin"], stdin=b"", tty=True, answers=["pw-hidden"]) == 0
+    assert "hidden prompts" in capsys.readouterr().err
+    assert _only(reopen(vault), "credential").password == "pw-hidden"
+
+
+def test_a_field_given_twice_is_refused(vault, monkeypatch, capsys):
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "wifi", "--field", "network_name=A",
+                              "--field", "network_name=B"]) == 1
+    assert "--field network_name is given twice" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv", [
+    ["add", "--type", "spaceship"],
+    ["add", "--type", "wifi", "--field", "ssid=HomeNet"],
+    ["add", "--type", "wifi", "--field", "network_name=A", "--field", "network_name=B"],
+    ["add", "--type", "document"],
+    ["add", "--type", "document", "--file", "no-such-file.pdf"],
+])
+def test_a_mistake_is_refused_before_the_master_password(vault, monkeypatch, capsys, argv):
+    def no_password(prompt=""):
+        raise AssertionError("asked for the master password")
+
+    monkeypatch.setattr(sys, "argv", ["faraday", "--vault", vault] + argv)
+    monkeypatch.setattr(cli, "get_password", no_password)
+    assert cli.main() == 1
+
+
+def test_the_readme_lists_each_types_field_names():
+    text = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
+    for spec in schema.TYPES:
+        if not spec.creatable and spec.type_id != "document":
+            continue
+        assert f"`{spec.type_id}`" in text
+        for field in spec.editable_fields:
+            if not schema.is_secret(spec.type_id, field):
+                assert f"`{field.key}`" in text, (spec.type_id, field.key)
+    assert "--secret-from-stdin" in text

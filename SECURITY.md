@@ -1,6 +1,6 @@
 # Security Documentation
 
-Project Faraday - Copyright (C) 2024 Pure Tech
+Project Faraday - Copyright (C) 2024 Crisp Tech
 
 ## Threat Model
 
@@ -50,7 +50,7 @@ Project Faraday **cannot** protect you from:
   - **Maximum**: time_cost=15, memory_cost=524288 KB (512 MB), parallelism=4
 - **Encryption**: AES-256-GCM or XChaCha20-Poly1305 via `cryptography` library
 - **Authentication**: All encrypted data includes authentication tags to prevent tampering
-- **Master Keys**: Master keys are never stored; they are derived from your password each time you unlock the vault
+- **Master Keys**: Master keys are derived from your password each time you unlock the vault and are not stored. The one exception is a vault you turn Windows Hello on for (see [Windows Hello](#windows-hello))
 
 ### Security Levels
 
@@ -116,6 +116,28 @@ The application verifies permissions when unlocking vaults and warns if permissi
 - The GUI locks after a configurable idle time (default 5 minutes), when Windows locks or sleeps, and optionally when minimized.
 - Locking closes every dialog, destroys every page holding secrets, and clears the clipboard if it still holds a copied secret.
 - An optional action PIN guards revealing, copying, editing, deleting and exporting. After 5 wrong PINs only the master password is accepted until the next unlock. Restoring backups, clearing the access log, changing the PIN, turning auto-lock off and exporting everything always require the master password. The PIN is convenience friction, not strong authentication.
+
+### Windows Hello
+
+Off by default, and set per vault. With it on, this PC holds a copy of that vault's key, so it is a trade of some safety for convenience.
+
+- **What is stored**: the vault key, encrypted with AES-256-GCM, in `quick_unlock.json` in the settings folder. The key for that comes from a signature Windows makes after checking your face, fingerprint or Windows PIN; the signing key stays with Windows. The master password is never stored.
+- **What it means**: the vault file alone is as safe as before. Someone who has this PC and can pass Windows Hello on it, for example by knowing your Windows PIN, can open the vault without the master password.
+- **When the master password is needed anyway**: every 14 days (configurable), after 3 failed checks, after the vault's key or Windows Hello itself was reset, and for everything that always asks for it (see Locking). The day and failure limits are kept in an ordinary file. They help you remember the password, they do not stop an attacker who can already pass Windows Hello.
+- **Turning it off** in Settings deletes the stored copy.
+
+### Quick Access
+
+The quick access window copies to the clipboard through the same PIN check and timed clearing as the main window. It never types into other apps, keeps no secrets of its own, and closes when the vault locks.
+
+### Command Line
+
+- New commands never take secrets as arguments, because those end up in the shell history. They ask, or read standard input with `--password-stdin`. The older `add-credential` still takes the password as an argument; prefer `faraday add credential`.
+- Output hides secrets unless you use `--show` or `--field`.
+
+### Trash and Password History
+
+Items in the trash and earlier passwords stay in the vault, encrypted like everything else, until the trash period ends or you clear them. Snapshots can hold them for longer.
 
 ### Import and Export
 

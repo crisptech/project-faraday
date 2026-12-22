@@ -7,9 +7,10 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWi
 from ... import __version__
 from .. import icons, theme
 from ..context import Page, page_layout
+from ..design.components import page_header
 from ..widgets.common import Card, IconLabel, button, label
 
-GITHUB_URL = "https://github.com/puretechteam/project-faraday"
+GITHUB_URL = "https://github.com/crisptech/project-faraday"
 DISCORD_URL = "https://discord.gg/dRMRGCG9Fk"
 
 DESCRIPTION = (
@@ -20,11 +21,13 @@ DESCRIPTION = (
 
 CREDITS = (
     ("Lucide icons", "ISC License"),
+    ("IBM Plex Sans and Mono", "SIL Open Font License 1.1"),
     ("EFF Large Wordlist", "CC BY 3.0 US"),
     ("Qt for Python (PySide6)", "LGPL v3"),
     ("argon2-cffi", "MIT License"),
     ("cryptography", "Apache 2.0 or BSD"),
     ("cbor2", "MIT License"),
+    ("PyWinRT (Windows Hello)", "MIT License"),
 )
 
 
@@ -45,10 +48,8 @@ class AboutPage(Page):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["xl"])
 
-        head = QVBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(label("About", "title"))
-        head.addWidget(label("Version, links and credits.", "muted"))
+        head, _ = page_header(
+            "About", "Version, links and credits.", back=("Settings", lambda: ctx.navigate("settings")))
         col.addLayout(head)
 
         # Identity card
@@ -62,7 +63,7 @@ class AboutPage(Page):
         names = QVBoxLayout()
         names.setSpacing(2)
         names.addWidget(label("Project Faraday", "display"))
-        names.addWidget(label(f"Version {__version__}, by Pure Tech", "muted", selectable=True))
+        names.addWidget(label(f"Version {__version__}, by Crisp Tech", "muted", selectable=True))
         top.addLayout(names, 1)
         hero.layout_.addLayout(top)
         hero.layout_.addWidget(label(DESCRIPTION, wrap=True))
@@ -80,7 +81,7 @@ class AboutPage(Page):
         credits = Card(margins=20, spacing=12)
         credits_head = QHBoxLayout()
         credits_head.setSpacing(10)
-        credits_head.addWidget(IconLabel("layers", 20, "accent"))
+        credits_head.addWidget(IconLabel("layers", 20, "accent_text"))
         credits_head.addWidget(label("Built with", "heading"))
         credits_head.addStretch(1)
         credits.layout_.addLayout(credits_head)
@@ -98,7 +99,7 @@ class AboutPage(Page):
         licence = Card(margins=20, spacing=8)
         licence_head = QHBoxLayout()
         licence_head.setSpacing(10)
-        licence_head.addWidget(IconLabel("file-lock", 20, "accent"))
+        licence_head.addWidget(IconLabel("file-lock", 20, "accent_text"))
         licence_head.addWidget(label("License", "heading"))
         licence_head.addStretch(1)
         licence.layout_.addLayout(licence_head)

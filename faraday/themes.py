@@ -1,15 +1,24 @@
 """
 Colour themes (toolkit-free, so settings can validate and migrate them).
 
-Each theme gives the base colours; the Qt layer derives hover, soft accent and
-status colours from them. ``system`` follows Windows light/dark using the
-Faraday themes. The classic themes are the 3.0 presets, colour for colour.
+Each theme gives the base colours; the Qt layer derives everything it does not
+name (hover, soft accent, status and avatar colours) from them. ``system``
+follows Windows light/dark using the two copper themes. The other thirteen are
+the 3.0 themes, colour for colour.
 """
 
 from typing import Dict, List, Tuple
 
 # id: (display name, colours)
 THEMES: Dict[str, Tuple[str, Dict[str, str]]] = {
+    "copper-dark": ("Copper dark", {
+        "bg": "#181614", "side": "#131110", "surface": "#201D1A", "surface_alt": "#2A2622", "hover": "#2A2622",
+        "border": "#37312C", "text": "#F0EAE3", "muted": "#A99E93", "accent": "#DE8F5F", "on_accent": "#1D120A",
+        "accent_soft": "#3A281D", "danger": "#F07C86", "warning": "#E2B453", "success": "#7DBBA8"}),
+    "copper-light": ("Copper light", {
+        "bg": "#F7F3ED", "side": "#EEE8DF", "surface": "#FFFDFA", "surface_alt": "#F1EBE2", "hover": "#EBE3D8",
+        "border": "#DED5C9", "text": "#251F1A", "muted": "#6A5F55", "accent": "#984A24", "on_accent": "#FFFFFF",
+        "accent_soft": "#F4E0D2", "danger": "#B02A42", "warning": "#855C00", "success": "#2C6F61"}),
     "dark": ("Faraday dark", {
         "bg": "#0E1014", "surface": "#15181E", "surface_alt": "#1C2028", "hover": "#232833",
         "border": "#2A303B", "text": "#E8EBF1", "muted": "#9AA3B2", "accent": "#4F7CFF", "danger": "#F26D6D"}),
@@ -52,6 +61,8 @@ THEMES: Dict[str, Tuple[str, Dict[str, str]]] = {
 }
 
 SYSTEM = "system"
+DEFAULT_DARK, DEFAULT_LIGHT = "copper-dark", "copper-light"
+FLAGSHIP = (DEFAULT_DARK, DEFAULT_LIGHT)
 THEME_IDS: List[str] = [SYSTEM, *THEMES]
 COLOR_KEYS = ("bg", "surface", "border", "text", "muted", "accent", "danger")
 
@@ -67,15 +78,18 @@ def theme_name(theme_id: str) -> str:
 
 def colors(theme_id: str, overrides: Dict[str, str] = None) -> Dict[str, str]:
     """Base colours for a concrete theme id, with optional per-key overrides."""
-    base = dict(THEMES.get(theme_id, THEMES["dark"])[1])
+    base = dict(THEMES.get(theme_id, THEMES[DEFAULT_DARK])[1])
     for key, value in (overrides or {}).items():
         if key in COLOR_KEYS and isinstance(value, str) and len(value) == 7 and value.startswith("#"):
             base[key] = value
+            if key == "accent":  # colours chosen to sit on the theme's own accent no longer fit
+                base.pop("on_accent", None)
+                base.pop("accent_soft", None)
     return base
 
 
 def is_dark(theme_id: str) -> bool:
-    bg = THEMES.get(theme_id, THEMES["dark"])[1]["bg"].lstrip("#")
+    bg = THEMES.get(theme_id, THEMES[DEFAULT_DARK])[1]["bg"].lstrip("#")
     r, g, b = (int(bg[i:i + 2], 16) / 255 for i in (0, 2, 4))
     return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5
 
@@ -84,7 +98,7 @@ def from_legacy(preset: str, legacy_colors: Dict[str, str]) -> Tuple[str, Dict[s
     """Map a 3.0 preset and its saved colours to (theme id, colour overrides)."""
     theme_id = LEGACY_IDS.get(preset, preset)
     if theme_id not in THEMES:
-        return "dark", {}
+        return SYSTEM, {}
     renamed = {("surface" if k == "bg_elev" else k): v for k, v in (legacy_colors or {}).items()}
     base = THEMES[theme_id][1]
     overrides = {k: v for k, v in renamed.items()

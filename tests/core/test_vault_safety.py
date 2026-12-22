@@ -38,6 +38,17 @@ def test_real_vault_guard_blocks_access():
         open(REPO / "vaults" / "Main.vault", "rb")
 
 
+def test_real_vault_guard_covers_pathlib_and_listing():
+    # Names that do not exist, so a gap in the guard shows up as FileNotFoundError and touches nothing.
+    from tests.conftest import REPO
+    fake = REPO / "vaults" / "guard-test-does-not-exist"
+    for attempt in (lambda: (fake / "x.vault").read_bytes(), lambda: (fake / "x.vault").write_bytes(b""),
+                    lambda: list(fake.iterdir()), lambda: os.listdir(fake), lambda: os.scandir(fake),
+                    lambda: (fake / "x.vault").unlink(), lambda: fake.mkdir()):
+        with pytest.raises(AssertionError):
+            attempt()
+
+
 # ---------------------------------------------------------------- basics
 
 def test_create_unlock_roundtrip(make_vault, reopen):

@@ -20,7 +20,7 @@ from .credential_entry import CredentialEntry
 from .crypto_entry import CryptoEntry
 from .document_entry import DocumentEntry
 from .emergency_contact_entry import EmergencyContactEntry
-from .entry import BaseEntry
+from .entry import BaseEntry, clean_tags
 from .identity_entry import IdentityEntry
 from .opaque_entry import OpaqueEntry
 from .secure_note_entry import SecureNoteEntry
@@ -169,6 +169,14 @@ class TypeSpec:
             kwargs["modified"] = existing.modified
         entry = self.model(**kwargs)
         entry._extra = dict(getattr(existing, "_extra", None) or {})
+        # Tags and custom fields come along when the form has them; everything
+        # else optional (favourite, trash, history) stays with the entry.
+        if "tags" in values:
+            entry.tags = clean_tags(values["tags"])
+        if "custom_fields" in values:
+            entry.custom_fields = [dict(f) for f in values["custom_fields"] or [] if f.get("label") or f.get("value")]
+        if existing is not None:
+            entry.inherit_optional(existing)
         return entry
 
 
@@ -190,7 +198,11 @@ def from_text(f: FieldSpec, value: Any) -> Any:
     if f.kind == INT:
         return int(str(value).strip())
     text = "" if value is None else str(value)
-    if f.kind in (MULTILINE, SECRET_MULTILINE):
+    if f.kind == SECRET_MULTILINE:
+        return text
+    if f.kind == SECRET:
+        return text.strip("\r\n")  # spaces can be part of a password; a pasted line break cannot
+    if f.kind == MULTILINE:
         return text.rstrip()
     return text.strip()
 
@@ -236,6 +248,8 @@ TYPES: Tuple[TypeSpec, ...] = (
             FieldSpec("site_note", "Site or service", searchable=True, placeholder="e.g. github.com"),
             FieldSpec("username", "Username", required=True, searchable=True),
             FieldSpec("password", "Password", SECRET, required=True, generator=True),
+            FieldSpec("totp_secret", "Two-factor secret", SECRET, placeholder="Base32 secret or otpauth:// link",
+                      warn=lambda v: _totp_warning(v)),
             FieldSpec("url", "Website", searchable=True, placeholder="https://"),
             FieldSpec("notes", "Notes", MULTILINE, searchable=True),
         ),
@@ -415,18 +429,26 @@ def entry_subtitle(entry: BaseEntry) -> str:
         return ""
 
 
+def search_parts(entry: BaseEntry) -> List[str]:
+    """Every piece of text an entry can be found by. Never includes a secret value."""
+    parts: List[str] = [entry_title(entry), entry_subtitle(entry)]
+    spec = spec_for(entry)
+    if spec is None:
+        parts.append(entry.get_entry_type())
+        return parts
+    parts.append(spec.label)
+    for f in spec.fields:
+        if f.searchable and not is_secret(spec.type_id, f):
+            parts.append(to_text(f, getattr(entry, f.key, None)))
+    parts += [f"#{tag}" for tag in entry.tags or []]
+    for custom in entry.custom_fields or []:
+        parts.append(custom["label"])
+        if not custom.get("secret"):
+            parts.append(custom["value"])
+    return [p for p in parts if p]
+
+
 def entry_matches(entry: BaseEntry, query: str) -> bool:
     """Case-insensitive match of ``query`` against an entry's title and searchable (never secret) fields."""
     needle = (query or "").strip().lower()
-    if not needle:
-        return True
-    haystack: List[str] = [entry_title(entry), entry_subtitle(entry)]
-    spec = spec_for(entry)
-    if spec is None:
-        haystack.append(entry.get_entry_type())
-    else:
-        haystack.append(spec.label)
-        for f in spec.fields:
-            if f.searchable and not is_secret(spec.type_id, f):
-                haystack.append(to_text(f, getattr(entry, f.key, None)))
-    return any(needle in (h or "").lower() for h in haystack)
+    return not needle or any(needle in part.lower() for part in search_parts(entry))

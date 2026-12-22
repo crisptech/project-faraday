@@ -1,6 +1,56 @@
 # Changelog
 
-All entries are newest-first. Project Faraday is developed and maintained by Pure Tech (MIT licensed).
+All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
+
+## Version 4.0.0 - December 22, 2026
+
+A new look, a faster way to reach your passwords, and the everyday features 3.0 was missing. Vaults keep the same format (version 1), so 3.0.0 vaults open as they are.
+
+### New look
+- Two new flagship themes, Copper dark and Copper light, with a new icon and the IBM Plex typeface. All 13 earlier themes are still there and work with the new layout.
+- One window with its own title bar: vault switcher, search, generator and lock are always in reach. Windows Snap Layouts, resizing and maximising work as usual.
+- A shorter sidebar: Home, Favourites, All items, the item types you use, your tags, Trash, Tools and Settings.
+- Home replaces Overview: favourites, recent changes and a short health summary.
+- Lists show a coloured tile, star and badges (2FA, weak, reused) for each item, with copy buttons under the mouse, and sort by name, last change or date added.
+- The search palette (Ctrl+K) matches, and Ctrl+Enter copies a two-factor code from it.
+
+### Quick access (Windows)
+- Press Alt+Shift+Space in any app to search your vault. Enter copies the password, Ctrl+Enter the username, Shift+Enter the two-factor code. It only copies; it never types into other windows. Change the shortcut or turn it off in Settings.
+- New setting: keep Faraday running in the notification area when the window is closed. The vault still locks.
+
+### Organise
+- Favourites, tags and custom fields (plain or secret) on every item type.
+- Two-factor codes on logins, next to the password. Separate two-factor items still work.
+- Trash: deleted items stay for 30 days (configurable) and can be restored.
+- Password history: the last 10 passwords of a login, with dates.
+
+### Security
+- Unlock with Windows Hello (off by default, set per vault). The master password is asked for again every 14 days (configurable), after 3 failed checks, and when the vault's key changes. SECURITY.md explains what it stores.
+- Vault health runs offline and finds weak, common, reused and old passwords, expired and expiring cards, and logins without a two-factor code.
+- "Hide Faraday from screenshots" now also covers dialogs and quick access.
+
+### Command line
+- `faraday add <type>` and `faraday edit` work with every item type, and there are new commands `rm`, `restore-item`, `totp` and `health`. `list`, `get`, `totp` and `health` can print JSON. `--password-stdin` is for scripts.
+- Changed: `faraday get` hides secrets. Use `--show` to print them or `--field password` for one value. `faraday list` prints one line per item.
+- The command line now follows the trash and backup settings of the app.
+
+### Install
+- `Faraday-<version>-Setup.exe` installs for your user without admin rights and upgrades 3.0.0 in place. There is also a portable zip that keeps its settings next to the exe. Both include `faraday-cli.exe`. They replace `install.ps1` and `uninstall.ps1`.
+
+### Speed
+Measured against 3.0.0 on the same PC with a 1,000 item vault (13 alternating runs, median change): start 5% faster (1,401 to 1,315 ms), unlock to usable window 20% faster (257 to 195 ms), opening a list 15% faster (43 to 35 ms). Filtering takes 8.5 ms instead of 7.9 ms, and memory use is 6 MB higher (148 MB in total).
+
+### Fixed
+- Editing an item no longer removes spaces at the start or end of its password.
+- Changing an unrelated setting no longer redraws the whole app (about 190 ms each time).
+- Starting Faraday a second time brings the open window forward without loading everything first.
+
+### If you also use 3.0.0 on the same vault
+- It keeps all the new data, but does not know what it means: items in the trash appear as normal items, deleting there is permanent, and password changes there add no history.
+
+### Project
+- Faraday is now published under the Crisp Tech name (was Pure Tech): copyright, About and unlock screens, the Start Menu shortcut and links to the repository at github.com/crisptech/project-faraday. Settings, vaults and pinned shortcuts are unaffected.
+- README: the opening now states what Faraday does not protect against (malware, keyloggers, reading memory while the vault is open), and "enterprise-grade" and "provably strong" are gone.
 
 ## Version 3.0.0 - October 29, 2026
 

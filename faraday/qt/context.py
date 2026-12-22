@@ -36,8 +36,8 @@ class AppContext:
             self._toast(message, kind, countdown)
 
     def navigate(self, page_key: str, entry_id: Optional[str] = None) -> None:
-        """Go to a page: 'overview', 'all', a type id such as 'credential', 'generator',
-        'backups', 'access_log', 'threat', 'settings' or 'about'."""
+        """Go to a page: 'overview' (Home), 'favorites', 'all', 'trash', 'tools', a type id such as
+        'credential', 'tag:<name>', or any tool or settings page key."""
         if self._navigate:
             self._navigate(page_key, entry_id)
 
@@ -47,10 +47,12 @@ class AppContext:
         if self._settings_applied:
             self._settings_applied()
 
-    def copy_secret(self, parent: QWidget, text: str, label: str) -> None:
+    def copy_secret(self, parent: QWidget, text: str, label: str) -> bool:
         from .services.guard import SENSITIVE
-        if self.guard.require(SENSITIVE, parent, f"copy the {label.lower()}"):
-            self.clipboard.copy(text, f"{label} copied", secret=True)
+        if not self.guard.require(SENSITIVE, parent, f"copy the {label.lower()}"):
+            return False
+        self.clipboard.copy(text, f"{label} copied", secret=True)
+        return True
 
 
 class Page(QWidget):
@@ -69,14 +71,14 @@ class Page(QWidget):
         """Called whenever the page becomes visible. Refresh data here."""
 
 
-def scroll_page(widget: QWidget, max_width: int = 880) -> QScrollArea:
+def scroll_page(widget: QWidget, max_width: int = 940) -> QScrollArea:
     """Wrap page content in a scroll area with a centred, width-capped column."""
     area = QScrollArea()
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.NoFrame)
     holder = QWidget()
     row = QHBoxLayout(holder)
-    row.setContentsMargins(32, 28, 32, 32)
+    row.setContentsMargins(36, 28, 36, 32)
     row.addStretch(1)
     widget.setMaximumWidth(max_width)
     row.addWidget(widget, 100)
@@ -85,7 +87,7 @@ def scroll_page(widget: QWidget, max_width: int = 880) -> QScrollArea:
     return area
 
 
-def page_layout(page: QWidget, content: QWidget, max_width: int = 880) -> None:
+def page_layout(page: QWidget, content: QWidget, max_width: int = 940) -> None:
     layout = QVBoxLayout(page)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.addWidget(scroll_page(content, max_width))

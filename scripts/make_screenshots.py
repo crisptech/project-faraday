@@ -28,29 +28,32 @@ vs.get_argon2_params = lambda level="standard": {"time_cost": 1, "memory_cost": 
 from faraday import pin  # noqa: E402
 pin.mark_offer_shown()
 
-from PySide6.QtCore import QEventLoop, QPoint, QRect, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QColor, QPainter, QPixmap  # noqa: E402
-from PySide6.QtWidgets import QScrollArea  # noqa: E402
+from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QColor, QPainter, QPixmap, QRegion  # noqa: E402
+from PySide6.QtWidgets import QScrollArea, QWidget  # noqa: E402
 
 from faraday.models.schema import REGISTRY  # noqa: E402
 from faraday.qt.app import build_app  # noqa: E402
+from faraday.qt.design import motion  # noqa: E402
+motion.enabled = lambda: False  # no half-finished animations in a still picture
 
 DEMO = [
-    ("credential", {"site_note": "GitHub", "username": "alex.morgan", "password": "v9#Lq2!mTz8pW4", "url": "https://github.com/login", "notes": "Personal account"}),
-    ("credential", {"site_note": "Northwind Bank", "username": "amorgan", "password": "Rx7$kP2m!Qw9", "url": "https://northwind.example", "notes": ""}),
-    ("credential", {"site_note": "Proton Mail", "username": "alex@morgan.example", "password": "pebble-orbit-canyon-41", "url": "", "notes": ""}),
-    ("credential", {"site_note": "Steam", "username": "alexm", "password": "Gk3!vN8sYq2", "url": "", "notes": ""}),
-    ("credential", {"site_note": "Old forum", "username": "alexm", "password": "summer2019", "url": "", "notes": ""}),
-    ("credential", {"site_note": "Figma", "username": "alex@morgan.example", "password": "T7w#pL0zQ4!c", "url": "", "notes": ""}),
-    ("card", {"cardholder_name": "Alex Morgan", "card_number": "4111111111111111", "expiration_month": "8", "expiration_year": "2029", "cvv": "123", "billing_zip": "30301", "site_note": "Everyday card"}),
-    ("identity", {"full_name": "Alex Morgan", "email": "alex@morgan.example", "phone": "555-0142", "date_of_birth": "1992-04-18", "address": "12 Example Lane\nSpringfield", "social_security_number": "000-00-0000", "site_note": ""}),
-    ("two_factor", {"service_name": "GitHub", "totp_secret": "JBSWY3DPEHPK3PXP", "backup_codes": "4f9a-2c71\n8b3e-61d0\nc5d2-9a47", "site_note": ""}),
-    ("two_factor", {"service_name": "Northwind Bank", "totp_secret": "KRSXG5CTMVRXEZLU", "backup_codes": "", "site_note": ""}),
-    ("wifi", {"network_name": "Morgan Home 5G", "password": "lantern-meadow-quiet-7", "security_type": "WPA3", "site_note": ""}),
-    ("secure_note", {"title": "Seed phrase (cold wallet)", "content": "demo demo demo demo demo demo", "site_note": ""}),
-    ("api_key", {"service_name": "Stripe", "environment": "dev", "api_key": "sk_test_demo", "api_secret": "", "notes": "Test mode", "site_note": ""}),
+    ("credential", {"site_note": "GitHub", "username": "alex.morgan", "password": "v9#Lq2!mTz8pW4", "totp_secret": "JBSWY3DPEHPK3PXP", "url": "https://github.com/login", "notes": "Personal account", "tags": "work"}),
+    ("credential", {"site_note": "Northwind Bank", "username": "amorgan", "password": "Rx7$kP2m!Qw9zz", "totp_secret": "KRSXG5CTMVRXEZLU", "url": "https://northwind.example", "tags": "finance"}),
+    ("credential", {"site_note": "Proton Mail", "username": "alex@morgan.example", "password": "pebble-orbit-canyon-41", "totp_secret": "MFRGGZDFMZTWQ2LK", "tags": "home"}),
+    ("credential", {"site_note": "Steam", "username": "alexm", "password": "Gk3!vN8sYq2aa"}),
+    ("credential", {"site_note": "Tidewater Utilities", "username": "alex@morgan.example", "password": "Gk3!vN8sYq2aa", "tags": "home, finance"}),
+    ("credential", {"site_note": "Old forum", "username": "alexm", "password": "Summer2019!"}),
+    ("credential", {"site_note": "Figma", "username": "alex@morgan.example", "password": "T7w#pL0zQ4!cXX", "tags": "work"}),
+    ("card", {"cardholder_name": "Alex Morgan", "card_number": "4111111111111111", "expiration_month": "8", "expiration_year": "2029", "cvv": "123", "billing_zip": "30301", "site_note": "Everyday card", "tags": "finance"}),
+    ("identity", {"full_name": "Alex Morgan", "email": "alex@morgan.example", "phone": "555-0142", "date_of_birth": "1992-04-18", "address": "12 Example Lane\nSpringfield", "social_security_number": "000-00-0000"}),
+    ("two_factor", {"service_name": "Contoso VPN", "totp_secret": "JBSWY3DPEHPK3PXP", "backup_codes": "4f9a-2c71\n8b3e-61d0\nc5d2-9a47", "tags": "work"}),
+    ("two_factor", {"service_name": "Fabrikam", "totp_secret": "KRSXG5CTMVRXEZLU", "backup_codes": ""}),
+    ("wifi", {"network_name": "Morgan Home 5G", "password": "lantern-meadow-quiet-7", "security_type": "WPA3", "tags": "home"}),
+    ("secure_note", {"title": "Cold wallet notes", "content": "demo demo demo demo demo demo"}),
+    ("api_key", {"service_name": "Stripe", "environment": "dev", "api_key": "sk_test_demo", "notes": "Test mode"}),
     ("crypto", {"address": "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh", "site_note": "Cold wallet"}),
-    ("emergency_contact", {"contact_name": "Jordan Morgan", "relationship": "Sibling", "phone": "555-0177", "email": "", "address": "", "medical_notes": "", "instructions": "Has the spare key", "site_note": ""}),
+    ("emergency_contact", {"contact_name": "Jordan Morgan", "relationship": "Sibling", "phone": "555-0177", "instructions": "Has the spare key"}),
 ]
 
 
@@ -88,88 +91,98 @@ def save(name, pixmap=None):
     print("saved", name)
 
 
-use_theme("dark")
-save("lock-screen")
-
+DARK, LIGHT = "copper-dark", "copper-light"
+use_theme(DARK)
 ctx.service.create(os.path.join(os.environ["FARADAY_VAULTS_DIR"], "Personal.vault"), b"demo-password")
 wait_for(lambda: window.shell is not None)
+ids = {}
 for type_id, values in DEMO:
     done = []
-    ctx.service.add(REGISTRY[type_id].build(values), done.append)
+    entry = REGISTRY[type_id].build(values)
+    ctx.service.add(entry, done.append)
     wait_for(lambda: bool(done))
+    ids[(type_id, REGISTRY[type_id].title(entry))] = entry.entry_id
 doc = os.path.join(WORK, "passport-scan.pdf")
 with open(doc, "wb") as fh:
     fh.write(b"%PDF-1.4 demo")
 done = []
 ctx.service.add_document(doc, "ID / Driver License", "Passport scan", done.append)
 wait_for(lambda: bool(done))
+for item in (("credential", "GitHub"), ("credential", "Northwind Bank"), ("credential", "Proton Mail"), ("card", "Everyday card")):
+    done = []
+    ctx.service.set_favorite(ids[item], True, done.append)
+    wait_for(lambda: bool(done))
 
 
-def show(key, select_title=None):
-    window.navigate(key)
-    page = window.shell.current_page()
-    if select_title and hasattr(page, "model"):
-        for i, row in enumerate(page.model.rows):
-            if row.title == select_title:
-                page.list.setCurrentIndex(page.model.index(i))
-    pump(150)
-    return page
+def show(key, item=None):
+    window.navigate(key, ids[(key, item)]) if item else window.navigate(key)
+    pump(200)
+    return window.shell.current_page()
+
+
+def over(base, popup, y):
+    """``popup`` drawn over a darkened ``base``, the way it looks on screen."""
+    popup.setAttribute(Qt.WA_DontShowOnScreen, True)
+    popup.show()
+    pump(200)
+    popup.edit.deselect()
+    ratio = base.devicePixelRatio()
+    layer = QPixmap(round(popup.width() * ratio), round(popup.height() * ratio))
+    layer.setDevicePixelRatio(ratio)
+    layer.fill(Qt.transparent)
+    popup.render(layer, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+    out = QPixmap(base)
+    painter = QPainter(out)
+    painter.fillRect(0, 0, window.width(), window.height(), QColor(0, 0, 0, 120))
+    painter.drawPixmap(QPoint((window.width() - popup.width()) // 2, y), layer)
+    painter.end()
+    return out
 
 
 show("overview")
-save("overview")
-
+save("home")
 show("credential", "GitHub")
 save("logins")
+show("health")
+save("health")
 
 use_theme("spiral")
-show("two_factor", "GitHub")
+show("two_factor", "Contoso VPN")
 save("two-factor-spiral")
 
-use_theme("dark")
+use_theme(DARK)
 page = show("settings")
 area = page.findChild(QScrollArea)
-tiles = page.theme_tiles
-top = tiles["system"].mapTo(area.widget(), QPoint(0, 0)).y()
-area.verticalScrollBar().setValue(max(0, top - 330))
+top = page.theme_tiles["system"].mapTo(area.widget(), QPoint(0, 0)).y()
+area.verticalScrollBar().setValue(max(0, top - 130))
 pump(150)
 save("themes")
 
-use_theme("light")
+use_theme(LIGHT)
 show("generator")
 save("generator-light")
+show("credential", "Northwind Bank")
+save("logins-light")
 
-use_theme("dark")
+use_theme(DARK)
 show("credential", "GitHub")
+base = window.grab()
 from faraday.qt.views.command_palette import Command, CommandPalette  # noqa: E402
 palette = CommandPalette(window, ctx, [Command("Lock vault", "lock", lambda: None, "Ctrl+L"),
                                        Command("Password generator", "wand-sparkles", lambda: None, "Ctrl+G")],
                          lambda *a: None, lambda *a: None)
-pump(150)
-base = window.grab()  # before the palette exists, so nothing half-repainted ends up behind it
 palette.edit.setText("north")
-palette.resize(600, 340)
-palette.setAttribute(Qt.WA_DontShowOnScreen, True)
-palette.show()
-pump(150)
-from faraday.qt import theme  # noqa: E402
-ratio = base.devicePixelRatio()
-overlay = QPixmap(round(palette.width() * ratio), round(palette.height() * ratio))
-overlay.setDevicePixelRatio(ratio)
-overlay.fill(QColor(theme.current().bg))  # offscreen dialogs grab with a transparent backdrop
-palette.render(overlay)
-composed = QPixmap(base.size())
-composed.setDevicePixelRatio(base.devicePixelRatio())
-painter = QPainter(composed)
-painter.drawPixmap(0, 0, base)
-painter.fillRect(QRect(0, 0, window.width(), window.height()), QColor(0, 0, 0, 120))
-x = (window.width() - palette.width()) // 2
-painter.drawPixmap(QPoint(x, 110), overlay)
-painter.setPen(QColor(theme.current().border))
-painter.drawRect(QRect(x, 110, palette.width() - 1, palette.height() - 1))
-painter.end()
+save("command-palette", over(base, palette, 110))
 palette.reject()
-save("command-palette", composed)
+from faraday.qt.views.quick_access import QuickAccess  # noqa: E402
+quick = QuickAccess(ctx, window)
+quick._show_state()
+quick.edit.setText("git")
+save("quick-access", over(base, quick, 150))
+quick.close()
 
 ctx.service.lock("manual")
+pump(200)
+save("lock-screen")
+window.quit()
 print("done:", OUT)

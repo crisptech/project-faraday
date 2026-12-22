@@ -218,7 +218,7 @@ def test_legacy_custom_colours_kept_as_overrides():
 
 def test_every_theme_is_complete():
     from faraday import themes
-    assert len(themes.THEMES) == 13 and themes.THEME_IDS[0] == "system"
+    assert len(themes.THEMES) == 15 and themes.THEME_IDS[0] == "system"
     for theme_id, (name, colors) in themes.THEMES.items():
         assert name and set(themes.COLOR_KEYS) <= set(colors), theme_id
 
@@ -290,3 +290,17 @@ def test_cli_bare_vault_name_lives_in_default_folder(fast_kdf, monkeypatch, tmp_
     assert _cli(monkeypatch, ["--vault", "work.vault", "init"]) == 0
     assert (tmp_path / "vaults" / "work.vault").is_file()
     assert crypto  # tiny KDF allowed by fast_kdf
+
+
+def test_portable_copy_keeps_its_settings_next_to_the_exe(monkeypatch, tmp_path):
+    import sys
+    from faraday import paths
+    folder = tmp_path / "stick" / "Faraday"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(sys, "executable", str(folder / "Faraday.exe"))
+    monkeypatch.delenv("FARADAY_APPDATA")
+    assert paths.portable_dir() is None  # running from source never is
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert paths.portable_dir() is None and paths.app_data_dir().name == "FaradayVault"
+    (folder / "portable.txt").write_text("x")
+    assert paths.app_data_dir() == (folder / "data").resolve() and (folder / "data").is_dir()

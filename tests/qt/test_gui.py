@@ -173,6 +173,19 @@ def test_stylesheet_fully_substituted_for_every_theme():
         assert pal.dark == themes.is_dark(theme_id)
 
 
+def test_text_is_readable_in_every_theme_and_accent():
+    from faraday import themes
+    from faraday.qt import theme
+    for theme_id in themes.THEMES:
+        for accent in ["", *(c for _, c in theme.ACCENTS)]:
+            p = theme.build_palette(theme_id, accent)
+            pairs = [(ink, ground) for ink in (p.text, p.text_muted, p.accent_text, p.warning, p.danger, p.success)
+                     for ground in (p.bg, p.surface, p.surface_alt, p.hover, p.accent_soft)]
+            pairs += [(p.text_muted, p.side), (p.on_accent, p.accent), *((ink, tile) for tile, ink in p.avatars)]
+            worst = min(pairs, key=lambda pair: theme.contrast(*pair))
+            assert theme.contrast(*worst) >= 4.5, (theme_id, accent, worst, theme.contrast(*worst))
+
+
 def test_switching_themes_from_settings(gui, qtbot):
     from faraday.qt import theme
     ctx, window = gui
@@ -184,6 +197,19 @@ def test_switching_themes_from_settings(gui, qtbot):
     assert theme.current().accent.lower() == "#f43f5e"
     page.theme_accent.click()
     assert theme.current().accent == "#9fd12a"
+
+
+def test_saving_an_unrelated_setting_does_not_restyle_the_app(gui, qtbot):
+    from faraday.qt import theme
+    ctx, window = gui
+    restyled = []
+    theme.bus.theme_changed.connect(lambda: restyled.append(1))
+    ctx.settings.clipboard_seconds = 60
+    ctx.save_settings()
+    assert restyled == []
+    ctx.settings.theme_mode = "forest"
+    ctx.save_settings()
+    assert restyled == [1] and theme.current().bg == theme.build_palette("forest").bg
 
 
 def test_command_palette_scoring():

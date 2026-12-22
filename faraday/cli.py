@@ -9,7 +9,9 @@ import os
 import glob
 from typing import Optional, List
 
-from .vault.manager import VaultManager, ENTRY_TYPE_REGISTRY
+from . import cli_items, quick_unlock
+from .settings import load_settings
+from .vault.manager import VaultManager
 from .vault.backups import BackupStore
 from .vault.security import secure_delete_file
 from .models.crypto_entry import CryptoEntry
@@ -31,6 +33,12 @@ def get_default_vault_path() -> str:
 def get_password(prompt: str = "Master password: ") -> bytes:
     """Get password from user (hidden input)."""
     return getpass.getpass(prompt).encode('utf-8')
+
+
+def _master_password(args, prompt: str = "Master password: ") -> bytes:
+    if getattr(args, "password_stdin", False):
+        return cli_items.Stdin.line("master password").encode("utf-8")
+    return get_password(prompt)
 
 
 def list_vault_files(directory: str = None) -> List[str]:
@@ -70,15 +78,20 @@ def _get_vault_path(args) -> str:
 def _with_vault(args, func, read_only=False, password=None):
     """Execute function with unlocked vault, handling errors. The vault is always locked afterwards."""
     vault_path = _get_vault_path(args)
-    if password is None:
-        password = get_password()
     manager = None
     try:
-        manager = VaultManager(vault_path, password, auto_lock_seconds=None, read_only=read_only)
+        if password is None:
+            password = _master_password(args)
+        settings = load_settings()  # the same trash and backup rules as the app
+        manager = VaultManager(vault_path, password, auto_lock_seconds=None, read_only=read_only,
+                               trash_days=settings.trash_days or None,
+                               backup_keep_recent=settings.backup_keep_recent,
+                               backup_keep_daily=settings.backup_keep_daily)
         manager.unlock_vault()
         return func(manager, vault_path)
     except Exception as e:
-        print(f"Operation failed: {e}")
+        text = str(e) if isinstance(e, cli_items.CliError) else f"Operation failed: {e}"
+        print(text, file=sys.stderr if getattr(args, "json", False) else sys.stdout)
         return 1
     finally:
         if manager is not None and not manager.is_locked:
@@ -92,11 +105,11 @@ def cmd_init(args):
         print(f"Vault file already exists: {vault_path}")
         print("Use a different path or unlock the existing vault.")
         return 1
-    password = get_password("Enter master password for new vault: ")
-    if password != get_password("Confirm master password: "):
-        print("Password mismatch. Vault creation cancelled.")
-        return 1
     try:
+        password = _master_password(args, "Enter master password for new vault: ")
+        if not getattr(args, "password_stdin", False) and password != get_password("Confirm master password: "):
+            print("Password mismatch. Vault creation cancelled.")
+            return 1
         VaultManager(vault_path, password).create_vault()
         print(f"Vault created successfully: {os.path.abspath(vault_path)}")
         return 0
@@ -108,8 +121,8 @@ def cmd_init(args):
 def cmd_unlock(args):
     """Unlock vault (interactive)."""
     vault_path = _get_vault_path(args)
-    password = get_password()
     try:
+        password = _master_password(args)
         manager = VaultManager(vault_path, password, auto_lock_seconds=None, read_only=True)
         if manager.unlock_vault():
             manager.lock_vault(reason="manual")
@@ -140,42 +153,6 @@ def cmd_add_credential(args):
         print(f"Credential entry added to vault '{os.path.basename(vault_path)}': {entry.entry_id}")
         return 0
     return _with_vault(args, _add)
-
-
-def cmd_list(args):
-    """List entries."""
-    def _list(manager, vault_path):
-        entries = manager.list_entries(entry_type=args.type)
-        if not entries:
-            print(f"No entries found in vault '{os.path.basename(vault_path)}'")
-        else:
-            print(f"\nFound {len(entries)} entries in vault '{os.path.basename(vault_path)}':\n")
-            for entry in entries:
-                print(f"ID: {entry.entry_id}\nType: {entry.get_entry_type()}\nNote: {entry.site_note}")
-                if isinstance(entry, CryptoEntry):
-                    print(f"Address: {entry.address}")
-                elif isinstance(entry, CredentialEntry):
-                    print(f"Username: {entry.username}")
-                print(f"Created: {entry.created}\nModified: {entry.modified}\n" + "-" * 40)
-        return 0
-    return _with_vault(args, _list, read_only=True)
-
-
-def cmd_get(args):
-    """Get entry by ID."""
-    def _get(manager, vault_path):
-        entry = manager.get_entry(args.entry_id)
-        if not entry:
-            print(f"Entry not found: {args.entry_id}")
-            return 1
-        print(f"\nEntry ID: {entry.entry_id}\nType: {entry.get_entry_type()}\nNote: {entry.site_note}")
-        if isinstance(entry, CryptoEntry):
-            print(f"Address: {entry.address}")
-        elif isinstance(entry, CredentialEntry):
-            print(f"Username: {entry.username}\nPassword: {entry.password}")
-        print(f"Created: {entry.created}\nModified: {entry.modified}")
-        return 0
-    return _with_vault(args, _get, read_only=True)
 
 
 def cmd_generate(args):
@@ -247,6 +224,7 @@ def cmd_upgrade_vault(args):
 
     def _upgrade(manager, vault_path):
         manager.rekey(kdf_params=get_argon2_params(level))
+        quick_unlock.forget(vault_path)  # the stored key opens only the old version
         print(f"Vault upgraded successfully with security level: {level}")
         print(f"The previous version was kept in: {manager.backups.directory}")
         return 0
@@ -282,7 +260,11 @@ def cmd_restore(args):
         print("No such backup. Run 'faraday list-backups' to see the numbers.")
         return 1
     chosen = backups[args.number - 1]
-    password = get_password()
+    try:
+        password = _master_password(args)
+    except cli_items.CliError as e:
+        print(e)
+        return 1
 
     def _restore(manager, vault_path):
         count = manager.restore_backup(chosen.path, password)
@@ -291,11 +273,18 @@ def cmd_restore(args):
     return _with_vault(args, _restore, password=password)
 
 
+def _item_command(func, read_only):
+    """Turn an item command into one that opens the vault first."""
+    return lambda args: _with_vault(args, lambda manager, _path: func(manager, args), read_only=read_only)
+
+
 def main():
     """Main CLI entry point."""
-    parser = argparse.ArgumentParser(description="Project Faraday - Offline Password Vault", prog="faraday")
+    prog = "faraday-cli" if getattr(sys, "frozen", False) else "faraday"
+    parser = argparse.ArgumentParser(description="Project Faraday - Offline Password Vault", prog=prog)
     parser.add_argument("--vault", dest="vault_path", help="Vault file. A bare name such as work.vault means Documents\\Faraday\\work.vault (default: faraday.vault).")
-    parser.add_argument("--vaultlist", action="store_true", help="List all vault files in the current directory")
+    parser.add_argument("--vaultlist", action="store_true", help="List the vault files in the default folder")
+    parser.add_argument("--password-stdin", action="store_true", help="Read the master password, and then any secrets asked for, from standard input, one per line")
     subparsers = parser.add_subparsers(dest="command", help="Command to execute")
     
     init_parser = subparsers.add_parser("init", help="Create a new vault")
@@ -306,17 +295,12 @@ def main():
     add_crypto_parser.set_defaults(func=cmd_add_crypto)
     add_crypto_parser.add_argument("address", help="Cryptocurrency address")
     add_crypto_parser.add_argument("--note", help="Site/service note")
-    add_cred_parser = subparsers.add_parser("add-credential", help="Add username/password entry")
+    add_cred_parser = subparsers.add_parser("add-credential", help="Add username/password entry (the password stays in your shell history; 'add credential' asks for it instead)")
     add_cred_parser.set_defaults(func=cmd_add_credential)
     add_cred_parser.add_argument("username", help="Username")
     add_cred_parser.add_argument("password", help="Password")
     add_cred_parser.add_argument("--note", help="Site/service note")
-    list_parser = subparsers.add_parser("list", help="List entries")
-    list_parser.set_defaults(func=cmd_list)
-    list_parser.add_argument("--type", choices=sorted(ENTRY_TYPE_REGISTRY), help="Filter by entry type")
-    get_parser = subparsers.add_parser("get", help="Get entry by ID")
-    get_parser.set_defaults(func=cmd_get)
-    get_parser.add_argument("entry_id", help="Entry ID")
+    cli_items.register(subparsers, _item_command)
     gen_parser = subparsers.add_parser("generate", help="Generate password")
     gen_parser.set_defaults(func=cmd_generate)
     gen_parser.add_argument("--length", type=int, help="Password length (default: 16)")
@@ -344,12 +328,19 @@ def main():
     restore_parser.add_argument("number", type=int, help="Backup number from list-backups")
     
     args = parser.parse_args()
+    cli_items.Stdin.active = args.password_stdin
     if args.vaultlist:
         return cmd_list_vaults(args)
     if not args.command:
         parser.print_help()
         return 1
-    return args.func(args)
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # a pipe would otherwise get the old Windows code page
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        print("Cancelled", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

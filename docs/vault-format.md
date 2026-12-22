@@ -1,6 +1,6 @@
 # Vault File Format Specification
 
-###### Project Faraday - Copyright (C) 2026 Pure Tech
+###### Project Faraday - Copyright (C) 2026 Crisp Tech
 
 
 Project Faraday stores all encrypted data in a single vault file. The vault file format is versioned to allow for future format changes while maintaining compatibility.
@@ -53,6 +53,23 @@ The encrypted payload (after decryption) is CBOR-encoded and contains:
 }
 ```
 
+### Optional Fields on Every Entry (since 4.0.0)
+
+Written only when set. The format version is still 1: 3.0.0 treats these as unknown fields and keeps them.
+
+```python
+{
+    "favorite": bool,
+    "tags": [str],
+    "deleted_at": str,        # ISO format timestamp; present only while the entry is in the trash
+    "custom_fields": [{"label": str, "value": str, "secret": bool}]
+}
+```
+
+Entries whose `deleted_at` is older than the trash period (30 days by default) are left out the next time the vault is saved. Opening a vault never writes to it.
+
+3.0.0 shows trashed entries as normal ones, deletes permanently, and does not add to `password_history`.
+
 ### Crypto Entry Format
 
 ```python
@@ -76,6 +93,9 @@ The encrypted payload (after decryption) is CBOR-encoded and contains:
     "password": str,          # Password
     "url": str,               # Optional; only written when set
     "notes": str,             # Optional; only written when set
+    "totp_secret": str,       # Optional (4.0.0): base32 secret or otpauth://totp/ URI
+    "password_changed": str,  # Optional (4.0.0): ISO timestamp of the last password change
+    "password_history": [{"password": str, "changed": str}],  # Optional (4.0.0): newest first, at most 10
     "site_note": str,         # Site or service name
     "created": str,
     "modified": str
@@ -262,6 +282,8 @@ Saves are atomic: a uniquely named temporary file next to the vault is written, 
 ## Unknown Fields and Entry Types
 
 Readers must preserve what they do not understand. Fields a reader does not know are kept and written back unchanged, and entries with an unknown `type` (or unreadable fields) are kept as opaque entries and saved back byte-for-byte. This lets older and newer versions share a vault without losing data.
+
+Since 4.0.0 this also covers unknown keys next to `entries` in the payload. Earlier versions drop those on save.
 
 ## Faraday Archive (`.faraday`)
 

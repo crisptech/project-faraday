@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from ... import access_log
 from .. import icons, theme
 from ..context import Page
+from ..design.components import page_header
 from ..services.guard import CRITICAL
 from ..widgets.common import EmptyState, alive, button, icon_button, label
 
@@ -41,14 +42,14 @@ class AccessLogPage(Page):
         super().__init__(ctx, parent)
         # Full width: the table needs the room, so no centred column here.
         col = QVBoxLayout(self)
-        col.setContentsMargins(32, 28, 32, 32)
+        col.setContentsMargins(36, 28, 36, 32)
         col.setSpacing(theme.SPACE["lg"])
 
-        head = QVBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(label("Access log", "title"))
-        head.addWidget(label("Sign-ins, locks and other events recorded on this PC. "
-                             "Failed sign-ins are shown in red.", "muted", wrap=True))
+        head, _ = page_header(
+            "Access log",
+            "Sign-ins, locks and other events recorded on this PC. "
+            "Failed sign-ins are shown in red.",
+            back=("Tools", lambda: ctx.navigate("tools")))
         col.addLayout(head)
 
         controls = QHBoxLayout()
@@ -92,7 +93,7 @@ class AccessLogPage(Page):
         self.stack.addWidget(self.empty)
         col.addWidget(self.stack, 1)
 
-        theme.bus.theme_changed.connect(lambda: alive(self) and self.isVisible() and self.on_show())
+        theme.follow(self, lambda page: page.isVisible() and page.on_show())
 
     def on_show(self, entry_id=None):
         path = self.ctx.service.path if self.only_this.isChecked() else None

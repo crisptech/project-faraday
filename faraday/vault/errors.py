@@ -20,6 +20,14 @@ class VaultChangedOnDiskError(RuntimeError):
     """The vault file changed on disk since it was unlocked; refusing to overwrite it."""
 
 
+class VaultKeyOutdatedError(RuntimeError):
+    """The stored quick-unlock key belongs to an earlier key of this vault."""
+
+
+class VaultPasswordNeededError(RuntimeError):
+    """The vault was opened without its master password, and this operation needs it."""
+
+
 class AttachmentsPresentError(RuntimeError):
     """The operation would make existing document attachments undecryptable."""
 

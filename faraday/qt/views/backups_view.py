@@ -5,7 +5,7 @@ vault with its attachments.
 """
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 from functools import partial
 
 from PySide6.QtCore import Qt, QUrl
@@ -14,20 +14,10 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
 
 from .. import theme
 from ..context import Page, page_layout
+from ..design.components import page_header
+from ..formats import relative
 from ..widgets.common import Banner, Card, EmptyState, IconLabel, alive, button, divider, label
 from ..widgets.dialogs import BusyDialog, confirm, message
-
-
-def _ago(when: datetime) -> str:
-    seconds = max(0, (datetime.now(timezone.utc) - when).total_seconds())
-    if seconds < 60:
-        return "just now"
-    for size, unit in ((365 * 86400, "year"), (30 * 86400, "month"), (86400, "day"),
-                       (3600, "hour"), (60, "minute")):
-        if seconds >= size:
-            n = int(seconds // size)
-            return f"{n} {unit}{'' if n == 1 else 's'} ago"
-    return "just now"
 
 
 def _size(n: int) -> str:
@@ -57,14 +47,13 @@ class BackupsPage(Page):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["xl"])
 
-        head = QVBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(label("Backups", "title"))
-        head.addWidget(label("Faraday keeps an encrypted snapshot before every change.", "muted", wrap=True))
+        head, _ = page_header(
+            "Backups", "Faraday keeps an encrypted snapshot before every change.", back=("Tools", lambda: ctx.navigate("tools")))
         col.addLayout(head)
 
         col.addWidget(Banner(
             "Snapshots cover the vault file only, and stay next to it on this PC. "
+            "Every save takes one, including changes to favourites and tags. "
             "Export a full backup to also copy your document attachments, for example to a USB drive.",
             "info", "info"))
 
@@ -130,10 +119,10 @@ class BackupsPage(Page):
         text = QVBoxLayout()
         text.setSpacing(1)
         text.addWidget(label(_local(info.created)))
-        detail = f"{_ago(info.created)}, {_size(info.size)}"
+        detail = f"{relative(info.created)}, {_size(info.size)}"
         text.addWidget(label(detail + (", newest" if newest else ""), "small"))
         line.addLayout(text, 1)
-        restore = button("Restore", "danger", "rotate-ccw", partial(self._restore, info.path))
+        restore = button("Restore", "", "rotate-ccw", partial(self._restore, info.path))
         restore.setToolTip("Replace the vault with this snapshot")
         line.addWidget(restore, 0, Qt.AlignVCenter)
         return w

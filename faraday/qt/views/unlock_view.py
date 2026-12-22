@@ -1,33 +1,39 @@
 """Lock screen: choose a vault, enter the master password; plus the create-vault dialog."""
 
 import os
-from typing import Optional
+from typing import List, Optional
 
 from cryptography.exceptions import InvalidTag
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QVBoxLayout, QWidget,
+    QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QProgressBar, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from ... import recent
+from ... import quick_unlock, recent
 from ...paths import default_vaults_dir
 from ...vault.errors import VaultInUseError
 from .. import icons
+from ..design.components import Mesh
+from ..design.tokens import TITLE_BAR
 from ..services.vault_service import KDF_LEVELS
-from ..widgets.common import Banner, Card, IconLabel, SecretLineEdit, alive, button, label
+from ..widgets.common import SecretLineEdit, alive, button, label
 from ..widgets.dialogs import FaradayDialog
+from ..widgets.title_bar import Mark
 
 LOCK_REASONS = {
     "auto_timeout": "Locked after a period of inactivity.",
     "session_lock": "Locked because Windows was locked or went to sleep.",
     "minimized": "Locked when the window was minimized.",
     "restored_backup": "Backup restored. Unlock to continue.",
+    "closed": "",
     "manual": "",
     "switch_vault": "",
 }
 
 
 def describe_open_error(exc: BaseException) -> str:
+    if isinstance(exc, quick_unlock.QuickUnlockError):
+        return str(exc)
     if isinstance(exc, InvalidTag):
         return "Wrong password, or the vault file is damaged."
     if isinstance(exc, VaultInUseError):
@@ -41,126 +47,143 @@ def describe_open_error(exc: BaseException) -> str:
     return f"Could not open the vault: {exc}"
 
 
+def vault_title(path: str) -> str:
+    name = os.path.basename(path or "")
+    return name[:-6] if name.lower().endswith(".vault") and len(name) > 6 else name
+
+
 class UnlockView(QWidget):
     open_generator = Signal()
 
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
         self.ctx = ctx
+        self.path: Optional[str] = None
+        self.paths: List[str] = []
         self.setObjectName("UnlockView")
+        self.mesh = Mesh(self)
         outer = QVBoxLayout(self)
-        outer.setAlignment(Qt.AlignCenter)
+        outer.setContentsMargins(0, TITLE_BAR, 0, 18)
+        outer.addStretch(1)
+        form = QWidget()
+        form.setFixedWidth(340)
+        outer.addWidget(form, 0, Qt.AlignHCenter)
+        outer.addStretch(1)
+        foot = label("Works fully offline. By Crisp Tech.", "small")
+        outer.addWidget(foot, 0, Qt.AlignHCenter)
+        col = QVBoxLayout(form)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(12)
 
-        card = Card(margins=32, spacing=14)
-        card.setFixedWidth(440)
-        outer.addWidget(card, 0, Qt.AlignCenter)
-        col = card.layout_
-
-        logo = QLabel()
-        logo.setPixmap(icons.app_icon().pixmap(56, 56))
-        col.addWidget(logo, 0, Qt.AlignHCenter)
-        title = label("Faraday", "display")
-        title.setAlignment(Qt.AlignCenter)
-        col.addWidget(title)
-        sub = label("Your offline vault, by Pure Tech", "muted")
-        sub.setAlignment(Qt.AlignCenter)
-        col.addWidget(sub)
+        col.addWidget(Mark(64), 0, Qt.AlignHCenter)
         col.addSpacing(6)
+        self.heading = label("", "display", wrap=True)
+        self.heading.setTextFormat(Qt.PlainText)
+        self.heading.setAlignment(Qt.AlignCenter)
+        col.addWidget(self.heading)
+        self.reason = label("", "muted", wrap=True)
+        self.reason.setAlignment(Qt.AlignCenter)
+        col.addWidget(self.reason)
+        col.addSpacing(8)
 
-        self.banner = Banner("", "info", "lock")
-        self.banner.hide()
-        col.addWidget(self.banner)
-
-        col.addWidget(label("VAULT", "overline"))
-        vault_row = QHBoxLayout()
-        vault_row.setSpacing(6)
-        self.vault_combo = QComboBox()
-        self.vault_combo.setMinimumWidth(0)
-        self.vault_combo.currentIndexChanged.connect(lambda *_: self.password.setFocus())
-        vault_row.addWidget(self.vault_combo, 1)
-        vault_row.addWidget(button("", "ghost", "folder-open", self._browse, "Open another vault file"))
-        col.addLayout(vault_row)
-
-        col.addWidget(label("MASTER PASSWORD", "overline"))
-        self.password = SecretLineEdit("Master password", caps_hint=True)
+        self.caption = label("Master password", "muted")
+        col.addWidget(self.caption)
+        self.password = SecretLineEdit("", caps_hint=True, large=True)
+        self.password.edit.setAccessibleName("Master password")
         self.password.returnPressed.connect(self._unlock)
         col.addWidget(self.password)
-
         self.error = label("", "error", wrap=True)
         self.error.hide()
         col.addWidget(self.error)
+        self.unlock_btn = button("Unlock", "primary", on_click=self._unlock)
+        self.hello_btn = button("Use Windows Hello", "", "fingerprint-pattern", self._unlock_with_hello)
+        self.create_btn = button("Create a vault", "primary", on_click=self._create)
+        self.open_btn = button("Open a vault file", "", "folder-open", self._browse)
+        for b in (self.unlock_btn, self.hello_btn, self.create_btn, self.open_btn):
+            b.setProperty("scale", "large")
+            col.addWidget(b)
+        self.hello_note = label("Windows Hello needs your master password this time.", "small", wrap=True)
+        self.hello_note.setAlignment(Qt.AlignCenter)
+        col.addWidget(self.hello_note)
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
+        self.progress.setAccessibleName("Unlocking")
+        self.progress.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        keep = self.progress.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)  # the form must not jump while unlocking
+        self.progress.setSizePolicy(keep)
         self.progress.hide()
         col.addWidget(self.progress)
 
-        self.unlock_btn = button("Unlock", "primary", "lock-open", self._unlock)
-        self.unlock_btn.setMinimumHeight(40)
-        col.addWidget(self.unlock_btn)
-
         links = QHBoxLayout()
-        links.addWidget(button("Create a new vault", "link", on_click=self._create))
+        self.switch = button("Switch or create vault", "link", on_click=self._switch_menu)
+        links.addWidget(self.switch)
         links.addStretch(1)
-        links.addWidget(button("Password generator", "link", on_click=self.open_generator.emit))
+        links.addWidget(button("Generator", "link", on_click=self.open_generator.emit))
         col.addLayout(links)
-
-        foot = label("Nothing leaves this computer. Faraday works fully offline.", "small")
-        foot.setAlignment(Qt.AlignCenter)
-        outer.addSpacing(14)
-        outer.addWidget(foot, 0, Qt.AlignHCenter)
         self.refresh()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.mesh.setGeometry(self.rect())
+        self.mesh.lower()
 
     # ---------------------------------------------------------------- state
 
     def refresh(self, reason: str = "", select: Optional[str] = None):
-        self.vault_combo.clear()
+        """Back to a clean, locked state, showing ``select`` or the most recent vault."""
         paths = recent.load_recent()
+        known = {os.path.normcase(p) for p in paths}
         default_dir = default_vaults_dir(create=False)
         if default_dir.is_dir():
             for name in sorted(os.listdir(default_dir)):
                 p = str(default_dir / name)
-                if name.lower().endswith(".vault") and os.path.isfile(p) and \
-                        os.path.normcase(p) not in {os.path.normcase(x) for x in paths}:
+                if name.lower().endswith(".vault") and os.path.isfile(p) and os.path.normcase(p) not in known:
                     paths.append(p)
-        for p in paths:
-            self.vault_combo.addItem(icons.icon("vault", size=16), os.path.basename(p), p)
-            self.vault_combo.setItemData(self.vault_combo.count() - 1, p, Qt.ToolTipRole)
-        if select:
-            i = self.vault_combo.findData(select)
-            if i >= 0:
-                self.vault_combo.setCurrentIndex(i)
-        has_vaults = self.vault_combo.count() > 0
-        self.vault_combo.setEnabled(has_vaults)
-        self.unlock_btn.setEnabled(has_vaults)
-        if not has_vaults:
-            self.vault_combo.addItem("No vaults yet. Create one below.", None)
+        self.paths = paths
         text = LOCK_REASONS.get(reason, "")
-        self.banner.setVisible(bool(text))
-        if text:
-            self.banner.set(text, "info")
+        self.reason.setText(text)
+        self._choose(select if select and os.path.isfile(select) else (paths[0] if paths else None))
+        self.reason.setVisible(bool(self.reason.text()))
+
+    def _choose(self, path: Optional[str]):
+        self.path = path
+        self.heading.setText(f"{vault_title(path)} is locked" if path else "Welcome to Faraday")
+        self.heading.setToolTip(path or "")
+        if not path:
+            self.reason.setText("Your passwords, cards and documents in one encrypted file that never leaves this PC.")
+        for w in (self.caption, self.password, self.unlock_btn, self.switch):
+            w.setVisible(bool(path))
+        for w in (self.create_btn, self.open_btn):
+            w.setVisible(not path)
+        self._refresh_hello()
         self.password.clear()
+        self.password.set_invalid(False)
         self.error.hide()
         self._set_busy(False)
-        self.password.setFocus()
+        if path:
+            self.password.setFocus()
+
+    def _refresh_hello(self):
+        ready = self.ctx.service.hello_ready(self.path)
+        self.hello_btn.setVisible(ready)
+        self.hello_note.setVisible(bool(self.path) and not ready and quick_unlock.enabled(self.path))
 
     def _set_busy(self, busy: bool):
         self.progress.setVisible(busy)
-        self.unlock_btn.setEnabled(not busy and self.vault_combo.currentData() is not None)
-        self.password.setEnabled(not busy)
-        self.vault_combo.setEnabled(not busy)
-        self.unlock_btn.setText("Deriving key..." if busy else "Unlock")
+        for w in (self.password, self.unlock_btn, self.hello_btn, self.switch):
+            w.setEnabled(not busy)
+        self.unlock_btn.setText("Unlocking..." if busy else "Unlock")
 
     def _show_error(self, text: str):
         self.error.setText(text)
         self.error.show()
-        self.password.set_invalid(True)
 
     # ---------------------------------------------------------------- actions
 
     def _unlock(self):
-        path = self.vault_combo.currentData()
         pw = self.password.text()
-        if not path or not pw:
+        if not self.path or not pw or self.progress.isVisible():
             return
         self.error.hide()
         self.password.set_invalid(False)
@@ -172,20 +195,54 @@ class UnlockView(QWidget):
             self._set_busy(False)
             self.password.clear()
             self._show_error(describe_open_error(exc))
+            self.password.set_invalid(True)
             self.password.setFocus()
-        self.ctx.service.open(path, pw.encode("utf-8"), on_error=failed)
+        self.ctx.service.open(self.path, pw.encode("utf-8"), on_error=failed)
         self.password.clear()
+
+    def _unlock_with_hello(self):
+        if not self.path or self.progress.isVisible():
+            return
+        self.password.clear()
+        self.password.set_invalid(False)
+        self.error.hide()
+        self._set_busy(True)
+
+        def failed(exc):
+            if alive(self):
+                self._set_busy(False)
+                self._refresh_hello()
+                self._show_error(describe_open_error(exc))
+                self.password.setFocus()
+        self.ctx.service.open_with_hello(self.path, on_error=failed)
+
+    def _switch_menu(self):
+        menu = QMenu(self)
+        names = [vault_title(p) for p in self.paths]
+        for path, name in zip(self.paths, names):
+            shown = name if names.count(name) == 1 else f"{name}  ({os.path.dirname(path)})"
+            action = menu.addAction(icons.icon("vault", size=16), shown.replace("&", "&&"),
+                                    lambda p=path: self._pick(p))
+            action.setToolTip(path)
+        menu.setToolTipsVisible(True)
+        menu.addSeparator()
+        menu.addAction(icons.icon("folder-open", size=16), "Open another vault file", self._browse)
+        menu.addAction(icons.icon("plus", size=16), "Create a new vault", self._create)
+        menu.exec(self.switch.mapToGlobal(QPoint(0, self.switch.height() + 4)))
+        menu.deleteLater()
+
+    def _pick(self, path: str):
+        self.reason.hide()
+        self._choose(path)
 
     def _browse(self):
         start = str(default_vaults_dir(create=False))
         path, _ = QFileDialog.getOpenFileName(self, "Open vault", start, "Faraday vaults (*.vault);;All files (*)")
         if path:
-            if self.vault_combo.findData(path) < 0:
-                self.vault_combo.insertItem(0, icons.icon("vault", size=16), os.path.basename(path), path)
-            self.vault_combo.setEnabled(True)
-            self.vault_combo.setCurrentIndex(self.vault_combo.findData(path))
-            self.unlock_btn.setEnabled(True)
-            self.password.setFocus()
+            path = os.path.normpath(path)
+            if os.path.normcase(path) not in {os.path.normcase(p) for p in self.paths}:
+                self.paths.insert(0, path)
+            self._pick(path)
 
     def _create(self):
         CreateVaultDialog(self, self.ctx).exec()
@@ -195,25 +252,25 @@ class CreateVaultDialog(FaradayDialog):
     def __init__(self, parent, ctx):
         super().__init__(parent, "Create a new vault", 480)
         self.ctx = ctx
-        self.body.addWidget(label("Create a new vault", "title"))
+        self.body.addWidget(label("Create a new vault", "page"))
         self.body.addWidget(label(
             "Choose where to keep it and a master password. There is no way to recover a forgotten "
             "master password, so make it memorable and write it down somewhere safe.", "muted", wrap=True))
 
-        self.body.addWidget(label("FILE", "overline"))
+        self.body.addWidget(label("File", "overline"))
         row = QHBoxLayout()
         self.path_edit = QLineEdit(str(default_vaults_dir(create=False) / "My vault.vault"))
         row.addWidget(self.path_edit, 1)
         row.addWidget(button("Browse", "ghost", "folder-open", self._browse))
         self.body.addLayout(row)
 
-        self.body.addWidget(label("MASTER PASSWORD", "overline"))
+        self.body.addWidget(label("Master password", "overline"))
         self.pw1 = SecretLineEdit("Master password", meter=True, caps_hint=True)
         self.pw2 = SecretLineEdit("Repeat master password")
         self.body.addWidget(self.pw1)
         self.body.addWidget(self.pw2)
 
-        self.body.addWidget(label("KEY STRENGTH", "overline"))
+        self.body.addWidget(label("Key strength", "overline"))
         self.level = QComboBox()
         for key, (name, desc) in KDF_LEVELS.items():
             self.level.addItem(f"{name}: {desc}", key)

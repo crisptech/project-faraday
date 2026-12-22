@@ -1,238 +1,250 @@
 """
-The unlocked app: sidebar navigation, top bar and the page stack.
+The unlocked app: the sidebar and the page stack under the title bar.
 
 The whole shell is destroyed when the vault locks, so no page or widget
 outlives the unlocked session.
 """
 
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
-from PySide6.QtCore import QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QShortcut
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QProgressBar, QPushButton, QStackedWidget,
-    QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QAbstractButton, QFrame, QHBoxLayout, QMenu, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from ...models.schema import REGISTRY
 from .. import icons, theme
 from ..context import Page
-from ..widgets.common import alive, button, icon_button, label
-from .access_log_view import AccessLogPage
+from ..design.tokens import NAV_ROW, SIDEBAR, TITLE_BAR
+from ..widgets.common import alive
 from .about_view import AboutPage
+from .access_log_view import AccessLogPage
 from .backups_view import BackupsPage
 from .entries_view import EntriesView
 from .generator_view import GeneratorPage
+from .health_view import HealthPage
 from .overview_view import OverviewPage
 from .settings_view import SettingsPage
 from .threat_view import ThreatPage
+from .tools_view import ToolsPage
 from .transfer_view import TransferPage
+from .trash_view import TrashPage
 
-TOOL_PAGES = (GeneratorPage, TransferPage, BackupsPage, AccessLogPage, ThreatPage)
-FOOT_PAGES = (SettingsPage, AboutPage)
-HEADER_ROLE = Qt.UserRole + 1
-COUNT_ROLE = Qt.UserRole + 2
-ICON_ROLE = Qt.UserRole + 3
+TOOL_PAGES = (GeneratorPage, HealthPage, BackupsPage, TransferPage, AccessLogPage, ThreatPage)
+PAGES = {cls.key: cls for cls in (OverviewPage, TrashPage, ToolsPage, SettingsPage, AboutPage, *TOOL_PAGES)}
+TAG = "tag:"
+# Pages that light up another page's sidebar entry.
+PARENTS = {**{cls.key: "tools" for cls in TOOL_PAGES}, "about": "settings"}
 
 
-class NavDelegate(QStyledItemDelegate):
-    def sizeHint(self, option, index):
-        return QSize(option.rect.width(), 26 if index.data(HEADER_ROLE) else 31)
+class NavItem(QAbstractButton):
+    def __init__(self, key: str, text: str, icon_name: str, height: int = NAV_ROW):
+        super().__init__()
+        self.key, self.icon_name, self.count = key, icon_name, 0
+        self.setText(text)
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover)
+        self.setFixedHeight(height)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-    def paint(self, painter: QPainter, option, index):
+    def sizeHint(self):
+        return QSize(SIDEBAR - 20, self.height())
+
+    def set_count(self, count: int):
+        self.count = count
+        self.setAccessibleName(f"{self.text()}, {count}" if count else self.text())
+        self.update()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
+        elif event.key() in (Qt.Key_Down, Qt.Key_Up):
+            self.focusNextPrevChild(event.key() == Qt.Key_Down)
+        else:
+            super().keyPressEvent(event)
+
+    def nextCheckState(self):
+        pass  # the sidebar decides which entry is lit, once the page has really changed
+
+    def paintEvent(self, event):
         p = theme.current()
-        painter.save()
+        painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = option.rect
-        if index.data(HEADER_ROLE):
-            font = QFont(option.font)
-            font.setPixelSize(max(10, round(theme.font_px(11))))
-            font.setWeight(QFont.DemiBold)
-            painter.setFont(font)
-            painter.setPen(QColor(p.text_muted))
-            painter.drawText(rect.adjusted(12, 6, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, index.data(Qt.DisplayRole).upper())
-            painter.restore()
-            return
-        selected = option.state & QStyle.State_Selected
-        hover = option.state & QStyle.State_MouseOver
-        inner = rect.adjusted(6, 1, -6, -1)
-        if selected or hover:
-            path = QPainterPath()
-            path.addRoundedRect(inner, 8, 8)
-            painter.fillPath(path, QColor(p.accent_soft if selected else p.hover))
-        color = p.accent if selected else p.text_muted
-        painter.drawPixmap(inner.left() + 10, inner.center().y() - 9, icons.pixmap(index.data(ICON_ROLE), color, 18))
-        font = QFont(option.font)
-        font.setWeight(QFont.DemiBold if selected else QFont.Normal)
+        on, hover = self.isChecked(), self.underMouse()
+        if on or hover or self.hasFocus():
+            painter.setPen(QPen(QColor(p.accent), 1) if self.hasFocus() else Qt.NoPen)
+            painter.setBrush(QColor(p.accent_soft if on else p.hover if hover else p.side))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
+        ink = p.text if on or hover else p.text_muted
+        font = QFont(self.font())
+        font.setPixelSize(theme.font_px(13))
+        font.setWeight(QFont.DemiBold if on else QFont.Medium)
         painter.setFont(font)
-        painter.setPen(QColor(p.text if selected or hover else p.text_muted))
-        text_rect = QRect(inner.left() + 38, inner.top(), inner.width() - 80, inner.height())
-        painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, index.data(Qt.DisplayRole))
-        count = index.data(COUNT_ROLE)
-        if count:
+        middle = self.height() // 2
+        if self.key.startswith(TAG):
+            painter.setPen(QColor(p.accent_text))
+            painter.drawText(QRect(10, 0, 16, self.height()), Qt.AlignCenter, "#")
+        else:
+            painter.drawPixmap(10, middle - 8, icons.pixmap(self.icon_name, p.accent_text if on else ink, 16))
+        painter.setPen(QColor(ink))
+        width = self.width() - 36 - (44 if self.count else 10)
+        painter.drawText(QRect(36, 0, width, self.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                         painter.fontMetrics().elidedText(self.text(), Qt.ElideRight, width))
+        if self.count:
             font.setWeight(QFont.Normal)
-            font.setPixelSize(theme.font_px(11))
+            font.setPixelSize(theme.font_px(12))
             painter.setFont(font)
             painter.setPen(QColor(p.text_muted))
-            painter.drawText(inner.adjusted(0, 0, -12, 0), Qt.AlignRight | Qt.AlignVCenter, str(count))
-        painter.restore()
+            painter.drawText(self.rect().adjusted(0, 0, -10, 0), Qt.AlignRight | Qt.AlignVCenter, str(self.count))
+        painter.end()
+
+
+class Sidebar(QFrame):
+    """One navigation list: places, item types in use, tags, then trash, tools and settings."""
+
+    chosen = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Sidebar")
+        self.setFixedWidth(SIDEBAR)
+        self.items: Dict[str, NavItem] = {}
+        self.active = ""
+        self._shape: Optional[tuple] = None
+        self._counts: Dict[str, int] = {}
+        self._tags: Dict[str, int] = {}
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(10, 12, 10, 10)
+        outer.setSpacing(1)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setFocusPolicy(Qt.NoFocus)
+        outer.addWidget(self.scroll, 1)
+        self._foot = QVBoxLayout()
+        self._foot.setSpacing(1)
+        outer.addLayout(self._foot)
+        for key, text, icon in (("trash", "Trash", "trash-2"), ("tools", "Tools", "wrench"),
+                                ("settings", "Settings", "settings")):
+            self._foot.addWidget(self._item(key, text, icon))
+
+    def _item(self, key: str, text: str, icon: str, height: int = NAV_ROW) -> NavItem:
+        item = NavItem(key, text, icon, height)
+        item.clicked.connect(lambda _=False, k=key: self._clicked(k))
+        self.items[key] = item
+        return item
+
+    def _clicked(self, key: str):
+        if key == "more":
+            self._more_menu()
+        else:
+            self.chosen.emit(key)
+
+    def _more_menu(self):
+        menu = QMenu(self)
+        for key in self._hidden_types():
+            spec = REGISTRY[key]
+            menu.addAction(icons.icon(spec.icon, size=16), spec.plural, lambda k=key: self.chosen.emit(k))
+        anchor = self.items["more"]
+        menu.exec(anchor.mapToGlobal(QPoint(0, anchor.height() + 2)))
+        menu.deleteLater()
+
+    def _hidden_types(self) -> List[str]:
+        return [t for t in REGISTRY if not self._counts.get(t) and t != self.active]
+
+    def refresh(self, counts: Dict[str, int], favorites: int, tags: Dict[str, int], trash: int):
+        self._counts, self._tags = counts, tags
+        self._layout()
+        numbers = {**counts, "favorites": favorites, "all": sum(counts.values()), "trash": trash,
+                   **{TAG + t: n for t, n in tags.items()}}
+        for key, item in self.items.items():
+            item.set_count(numbers.get(key, 0))
+
+    def _layout(self):
+        """Rebuild the scrolling part, only when the set of entries has changed."""
+        types = [t for t in REGISTRY if self._counts.get(t) or t == self.active]
+        shape = (tuple(types), tuple(self._tags))
+        if shape == self._shape:
+            return
+        self._shape = shape
+        for key in [k for k in self.items if k not in ("trash", "tools", "settings")]:
+            del self.items[key]
+        holder = QWidget()
+        col = QVBoxLayout(holder)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(1)
+        for key, text, icon in (("overview", "Home", "house"), ("favorites", "Favourites", "star"),
+                                ("all", "All items", "layers")):
+            col.addWidget(self._item(key, text, icon))
+        col.addSpacing(14)
+        for t in types:
+            col.addWidget(self._item(t, REGISTRY[t].plural, REGISTRY[t].icon))
+        if self._hidden_types():
+            col.addWidget(self._item("more", "More types" if types else "Item types", "ellipsis"))
+        if self._tags:
+            col.addSpacing(14)
+        for tag in self._tags:
+            col.addWidget(self._item(TAG + tag, tag, "", 30))
+        col.addStretch(1)
+        self.scroll.setWidget(holder)
+        self._light()
+
+    def set_active(self, key: str):
+        self.active = PARENTS.get(key, key)
+        self._layout()
+        for k, n in {**self._counts, **{TAG + t: n for t, n in self._tags.items()}}.items():
+            if k in self.items:
+                self.items[k].set_count(n)
+        self._light()
+
+    def _light(self):
+        for key, item in self.items.items():
+            item.setChecked(key == self.active)
 
 
 class Shell(QWidget):
-    def __init__(self, ctx, open_palette, lock):
+    def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
         self.setObjectName("Shell")
         self.pages: Dict[str, Page] = {}
-        self._items: Dict[str, QListWidgetItem] = {}
-        self._navigating = False
         row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
+        row.setContentsMargins(0, TITLE_BAR, 0, 0)  # the title bar lies over the top edge
         row.setSpacing(0)
-
-        # ---- sidebar
-        side = QFrame()
-        side.setObjectName("Sidebar")
-        side.setFixedWidth(244)
-        scol = QVBoxLayout(side)
-        scol.setContentsMargins(10, 16, 10, 8)
-        scol.setSpacing(8)
-        brand = QHBoxLayout()
-        brand.setContentsMargins(8, 0, 0, 0)
-        logo = QLabel()
-        logo.setPixmap(icons.app_icon().pixmap(30, 30))
-        brand.addWidget(logo)
-        names = QVBoxLayout()
-        names.setSpacing(0)
-        names.addWidget(label("Faraday", "heading"))
-        self.vault_label = label(ctx.service.vault_name(), "small")
-        self.vault_label.setToolTip(ctx.service.path or "")
-        names.addWidget(self.vault_label)
-        brand.addLayout(names, 1)
-        scol.addLayout(brand)
-        scol.addSpacing(6)
-
-        self.nav = QListWidget()
-        self.nav.setObjectName("Nav")
-        self.nav.setItemDelegate(NavDelegate(self.nav))
-        self.nav.setMouseTracking(True)
-        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.nav.currentItemChanged.connect(self._nav_changed)
-        self._header("Vault")
-        self._add("overview", "Overview", "layout-grid")
-        self._add("all", "All items", "layers")
-        self._header("Categories")
-        for spec in REGISTRY.values():
-            self._add(spec.type_id, spec.plural, spec.icon)
-        self._header("Tools")
-        for cls in TOOL_PAGES:
-            self._add(cls.key, cls.title, cls.icon)
-        scol.addWidget(self.nav, 1)
-
-        foot = QListWidget()
-        foot.setObjectName("Nav")
-        foot.setItemDelegate(NavDelegate(foot))
-        foot.setMouseTracking(True)
-        foot.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        for cls in FOOT_PAGES:
-            item = QListWidgetItem(cls.title)
-            item.setData(Qt.UserRole, cls.key)
-            item.setData(ICON_ROLE, cls.icon)
-            foot.addItem(item)
-            self._items[cls.key] = item
-        foot.setFixedHeight(66)
-        foot.currentItemChanged.connect(self._nav_changed)
-        self.foot = foot
-        scol.addWidget(foot)
-        row.addWidget(side)
-
-        # ---- main column
-        main = QVBoxLayout()
-        main.setContentsMargins(0, 0, 0, 0)
-        main.setSpacing(0)
-        top = QFrame()
-        top.setObjectName("TopBar")
-        trow = QHBoxLayout(top)
-        trow.setContentsMargins(20, 10, 16, 10)
-        search = QPushButton("  Search items and commands")
-        search.setObjectName("SearchButton")
-        search.setIcon(icons.icon("search", theme.current().text_muted, 16))
-        search.setCursor(Qt.PointingHandCursor)
-        search.setMinimumWidth(320)
-        search.setStyleSheet("QPushButton#SearchButton { text-align: left; padding: 8px 12px; border-radius: 9px; }")
-        search.clicked.connect(open_palette)
-        trow.addWidget(search)
-        trow.addWidget(label("Ctrl+K", "small"))
-        trow.addStretch(1)
-        self.busy = QProgressBar()
-        self.busy.setRange(0, 0)
-        self.busy.setFixedWidth(90)
-        self.busy.hide()
-        trow.addWidget(self.busy)
-        trow.addWidget(icon_button("wand-sparkles", "Password generator (Ctrl+G)", lambda: self.navigate("generator")))
-        trow.addWidget(icon_button("lock", "Lock now (Ctrl+L)", lock))
-        main.addWidget(top)
+        self.sidebar = Sidebar()
+        self.sidebar.chosen.connect(self.navigate)
+        row.addWidget(self.sidebar)
         self.stack = QStackedWidget()
         self.stack.setObjectName("Pages")
-        main.addWidget(self.stack, 1)
-        row.addLayout(main, 1)
+        row.addWidget(self.stack, 1)
 
         ctx.service.entriesChanged.connect(self.update_counts)
-        ctx.service.busyChanged.connect(lambda b: alive(self) and self.busy.setVisible(b))
         self.update_counts()
-
-        for key, seq in (("Del", self._delete), ("F2", self._edit)):
+        for key, fn in (("Del", self._delete), ("F2", self._edit)):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.WidgetWithChildrenShortcut)
-            sc.activated.connect(seq)
+            sc.activated.connect(fn)
 
-    # ---------------------------------------------------------------- nav
-
-    def _header(self, text: str):
-        item = QListWidgetItem(text)
-        item.setData(HEADER_ROLE, True)
-        item.setFlags(Qt.NoItemFlags)
-        self.nav.addItem(item)
-
-    def _add(self, key: str, text: str, icon: str):
-        item = QListWidgetItem(text)
-        item.setData(Qt.UserRole, key)
-        item.setData(ICON_ROLE, icon)
-        item.setToolTip(text)
-        self.nav.addItem(item)
-        self._items[key] = item
-
-    def _nav_changed(self, current, _previous):
-        # Switching pages can move focus into a nav list that has no current row, and Qt
-        # then auto-selects its first row. Acting on that mid-switch left two pages visible.
-        if current is None or self._navigating:
-            return
-        key = current.data(Qt.UserRole)
-        if key and (not self.current_page() or self.current_page().key != key):
-            self.navigate(key)
+    # ---------------------------------------------------------------- navigation
 
     def update_counts(self):
         if not alive(self) or not self.ctx.service.is_unlocked:
             return
-        counts = self.ctx.service.counts()
-        total = 0
-        for type_id, n in counts.items():
-            total += n
-            if type_id in self._items:
-                self._items[type_id].setData(COUNT_ROLE, n)
-        self._items["all"].setData(COUNT_ROLE, total)
-        self.nav.viewport().update()
+        svc = self.ctx.service
+        rows = svc.summaries()
+        self.sidebar.refresh(svc.counts(), sum(r.favorite for r in rows), svc.tags(), len(svc.trash()))
+        # A tag page has nothing left to show once its last item loses the tag.
+        page = self.current_page()
+        if page is not None and page.key.startswith(TAG) and page.key not in self.sidebar.items:
+            self.navigate("all")
 
     def _make_page(self, key: str) -> Optional[Page]:
-        if key == "overview":
-            return OverviewPage(self.ctx)
-        if key == "all" or key in REGISTRY:
-            return EntriesView(self.ctx, None if key == "all" else key)
-        for cls in TOOL_PAGES + FOOT_PAGES:
-            if cls.key == key:
-                return cls(self.ctx)
-        return None
+        if key in ("all", "favorites") or key in REGISTRY or key.startswith(TAG):
+            return EntriesView(self.ctx, key)
+        return PAGES[key](self.ctx) if key in PAGES else None
 
     def navigate(self, key: str, entry_id: Optional[str] = None):
         page = self.pages.get(key)
@@ -242,20 +254,8 @@ class Shell(QWidget):
                 return
             self.pages[key] = page
             self.stack.addWidget(page)
-        self._navigating = True
-        try:
-            self.stack.setCurrentWidget(page)
-            item = self._items.get(key)
-            for lst in (self.nav, self.foot):
-                lst.blockSignals(True)
-                if item is not None and item.listWidget() is lst:
-                    lst.setCurrentItem(item)
-                else:
-                    lst.clearSelection()
-                    lst.setCurrentItem(None)
-                lst.blockSignals(False)
-        finally:
-            self._navigating = False
+        self.stack.setCurrentWidget(page)
+        self.sidebar.set_active(key)
         page.on_show(entry_id)
 
     def current_page(self) -> Optional[Page]:
@@ -267,13 +267,15 @@ class Shell(QWidget):
         page = self.current_page()
         return page if isinstance(page, EntriesView) else None
 
-    def new_entry(self):
+    def new_entry(self, type_id: Optional[str] = None):
+        """Start a new item of ``type_id``, of the current page's type, or a login."""
         page = self._entries()
-        if page and page.spec:
-            page.new_entry()
-        elif page is None or page.spec is None:
-            self.navigate("credential")
-            self._entries().new_entry()
+        if type_id is None and page and page.spec:
+            type_id = page.spec.type_id
+        type_id = type_id or "credential"
+        if page is None or page.spec is None or page.spec.type_id != type_id:
+            self.navigate(type_id)
+        self._entries().new_entry()
 
     def _edit(self):
         if self._entries():
@@ -290,5 +292,4 @@ class Shell(QWidget):
 
     def focus_filter(self):
         if self._entries():
-            self._entries().filter.setFocus()
-            self._entries().filter.selectAll()
+            self._entries().show_filter()

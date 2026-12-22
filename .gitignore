@@ -94,6 +94,7 @@ service-account*.json
 # ---- Faraday local state (normally in %LOCALAPPDATA%; guards portable/XDG runs) ----
 access_log.json
 action_guard.json
+quick_unlock.json
 gui_theme.json
 settings.json
 recent_vaults.json

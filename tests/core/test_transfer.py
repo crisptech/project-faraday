@@ -64,10 +64,11 @@ BITWARDEN_JSON = {
 
 def test_bitwarden_json(tmp_path):
     r = importers.load(_write(tmp_path, "bw.json", json.dumps(BITWARDEN_JSON)))
-    assert r.counts() == {"credential": 1, "two_factor": 1, "secure_note": 1, "card": 1, "identity": 1}
+    assert r.counts() == {"credential": 1, "secure_note": 1, "card": 1, "identity": 1}
     cred = next(e for e in r.entries if e.get_entry_type() == "credential")
     assert (cred.site_note, cred.username, cred.url) == ("GitHub", "alice", "https://github.com")
     assert "PIN: 1234" in cred.notes
+    assert cred.totp_secret == "JBSWY3DPEHPK3PXP"  # on the login itself, not a separate item
     card = next(e for e in r.entries if e.get_entry_type() == "card")
     assert card.expiration_year == 2029 and card.cvv == "321"
     assert len(r.skipped) == 1
@@ -92,7 +93,8 @@ def test_keepassxc_csv(tmp_path):
             '"Root/Recycle Bin","Old","x","y","","",""\n'
             '"Root","","","","https://www.shop.example","just a note",""\n')
     r = importers.load(_write(tmp_path, "kp.csv", text))
-    assert r.counts() == {"credential": 1, "two_factor": 1, "secure_note": 1}
+    assert r.counts() == {"credential": 1, "secure_note": 1}
+    assert next(e for e in r.entries if e.get_entry_type() == "credential").totp_secret.startswith("otpauth://")
     note = next(e for e in r.entries if e.get_entry_type() == "secure_note")
     assert note.title == "shop.example"
 
@@ -118,6 +120,15 @@ def test_keepass_xml(tmp_path):
     assert sorted((e.site_note, e.password) for e in r.entries) == [("Mail", "new"), ("VPN", "vpnpw")]
 
 
+def test_imported_passwords_keep_their_spaces(tmp_path):
+    bw = json.dumps({"items": [{"type": 1, "name": "A", "login": {"username": "u", "password": " pw "}}]})
+    kp = '"Title","Username","Password"\n"A","u"," pw "\n'
+    bc = "type,name,login_username,login_password\nlogin,A,u, pw \n"
+    for name, text in (("a.json", bw), ("a.csv", kp), ("b.csv", bc)):
+        [cred] = importers.load(_write(tmp_path, name, text)).entries
+        assert cred.password == " pw ", name
+
+
 def test_unrecognised_csv(tmp_path):
     with pytest.raises(ValueError):
         importers.load(_write(tmp_path, "x.csv", "a,b\n1,2\n"))
@@ -129,7 +140,7 @@ def test_duplicates_are_split(tmp_path, make_vault):
     vm.import_entries(r.entries)
     again = importers.load(_write(tmp_path, "bw2.json", json.dumps(BITWARDEN_JSON)))
     importers.split_duplicates(again, vm.list_entries())
-    assert again.entries == [] and len(again.duplicates) == 5
+    assert again.entries == [] and len(again.duplicates) == 4
 
 
 # ---------------------------------------------------------------- archives and bulk import

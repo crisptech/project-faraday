@@ -12,6 +12,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.backends import default_backend
 
+from .common import is_common
+
 
 GENERATOR_PROFILE_VERSION = 1
 LOWERCASE = "abcdefghijklmnopqrstuvwxyz"
@@ -140,11 +142,15 @@ class PassphraseGenerator:
         return bits
 
 
+COMMON_BITS = 15.0  # what guessing from a list of common passwords and their variations costs
+
+
 def estimate_entropy(password: str) -> float:
     """Rough upper-bound entropy in bits from length and character classes used.
 
-    Penalises the most common weaknesses (repeats, short length) a little; it
-    is a guide for a strength meter, not a guarantee.
+    Penalises repeats and short length a little, and caps well-known passwords
+    ("Password123!") however many character classes they use; it is a guide
+    for a strength meter, not a guarantee.
     """
     if not password:
         return 0.0
@@ -160,7 +166,8 @@ def estimate_entropy(password: str) -> float:
     pool = max(pool, 10)
     unique_ratio = len(set(password)) / len(password)
     effective_length = len(password) * (0.5 + 0.5 * unique_ratio)
-    return effective_length * math.log2(pool)
+    bits = effective_length * math.log2(pool)
+    return min(bits, COMMON_BITS) if is_common(password) else bits
 
 
 def strength_label(bits: float) -> str:

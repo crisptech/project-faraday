@@ -1,4 +1,4 @@
-"""Offline structural check of a .vault file (no password). Run from repo root: python scripts/audit_vault_structure.py [path]"""
+"""Offline structural check of a .vault file (no password). Run from repo root: python scripts/audit_vault_structure.py <path>"""
 
 import os
 import sys
@@ -91,12 +91,10 @@ def audit(path: str) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        p = sys.argv[1]
-    else:
-        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        from faraday.paths import default_vaults_dir
-        p = str(default_vaults_dir(create=False) / "Main.vault")
+    if len(sys.argv) != 2:
+        print("Usage: python scripts/audit_vault_structure.py <path to a .vault file>")
+        sys.exit(2)
+    p = sys.argv[1]
     if not os.path.isfile(p):
         print("Not found:", p)
         sys.exit(1)

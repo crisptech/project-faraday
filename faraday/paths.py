@@ -4,6 +4,8 @@ Where Faraday keeps things on disk.
 * App data (settings, PIN, access log, recent vaults): ``%LOCALAPPDATA%\\FaradayVault``
   on Windows, ``$XDG_CONFIG_HOME/FaradayVault`` elsewhere. ``FARADAY_APPDATA``
   overrides it, which tests and scratch runs use to stay away from real data.
+  The portable build (a ``portable.txt`` file next to the exe) uses the ``data``
+  folder beside the exe instead.
 * Default vault folder: ``Documents/Faraday`` (the user's Documents folder,
   wherever Windows has it redirected). ``FARADAY_VAULTS_DIR`` overrides it.
   3.0 used ``./vaults`` in the launch folder; vaults there still open from the
@@ -11,13 +13,26 @@ Where Faraday keeps things on disk.
 """
 
 import os
+import sys
 from pathlib import Path
+from typing import Optional
+
+
+def portable_dir() -> Optional[Path]:
+    """The ``data`` folder of a portable copy, or None for an installed or source run."""
+    if not getattr(sys, "frozen", False):
+        return None
+    folder = Path(sys.executable).resolve().parent
+    return folder / "data" if (folder / "portable.txt").is_file() else None
 
 
 def app_data_dir() -> Path:
     override = os.environ.get("FARADAY_APPDATA")
+    portable = None if override else portable_dir()
     if override:
         path = Path(override)
+    elif portable:
+        path = portable
     elif os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local")
         path = Path(base) / "FaradayVault"

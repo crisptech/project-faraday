@@ -68,6 +68,10 @@ class VaultCrypto:
         self._password = bytearray(password)
         self._master_key: Optional[bytearray] = None
     
+    @property
+    def has_password(self) -> bool:
+        return bool(self._password)
+
     def derive_master_key(self, salt: bytes, time_cost: int = None, memory_cost: int = None, parallelism: int = None) -> bytes:
         """Derive master key from password using Argon2id.
         

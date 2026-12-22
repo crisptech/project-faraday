@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from ...generator.password import MAX_LENGTH, MIN_LENGTH, PassphraseGenerator, PasswordGenerator
 from .. import theme
 from ..context import Page, page_layout
+from ..design.components import page_header
 from ..widgets.common import Card, StrengthMeter, set_button_icon, alive, button, label
 from ..widgets.dialogs import FaradayDialog
 
@@ -163,7 +164,7 @@ class GeneratorPanel(QWidget):
 
         self._style_modes()
         self._style_output()
-        theme.bus.theme_changed.connect(lambda: alive(self) and self._style_output())
+        theme.follow(self, GeneratorPanel._style_output)
         self.regenerate()
 
     # ---------------------------------------------------------------- state
@@ -249,11 +250,11 @@ class GeneratorPage(Page):
         col = QVBoxLayout(content)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["xl"])
-        head = QVBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(label("Generator", "title"))
-        head.addWidget(label("Make a strong random password or an easy to type passphrase. "
-                             "Nothing is saved until you paste it somewhere.", "muted", wrap=True))
+        head, _ = page_header(
+            "Password generator",
+            "Make a strong random password or an easy to type passphrase. "
+            "Nothing is saved until you paste it somewhere.",
+            back=("Tools", lambda: ctx.navigate("tools")))
         col.addLayout(head)
         self.panel = GeneratorPanel(ctx)
         col.addWidget(self.panel)

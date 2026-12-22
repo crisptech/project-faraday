@@ -15,6 +15,7 @@ from ...generator.password import estimate_entropy
 from ...vault.crypto import ARGON2_MEMORY_COST, ARGON2_PARALLELISM, ARGON2_TIME_COST
 from .. import theme
 from ..context import Page, page_layout
+from ..design.components import page_header
 from ..services.workers import run_async
 from ..widgets.common import Banner, Card, IconLabel, alive, button, label
 
@@ -32,6 +33,7 @@ PROTECTS = (
 )
 DOES_NOT = (
     "Malware or a keylogger on this PC while the vault is unlocked.",
+    "Someone who can pass Windows Hello on this PC, if you turned it on for a vault.",
     "A weak or reused master password. Argon2id slows guessing, it cannot make a guessable "
     "password safe.",
     "Secrets held in memory while unlocked. Python cannot reliably wipe them, so lock the vault "
@@ -43,7 +45,7 @@ def _section(icon_name: str, title: str, subtitle: str = "") -> Card:
     card = Card(margins=20, spacing=12)
     head = QHBoxLayout()
     head.setSpacing(10)
-    head.addWidget(IconLabel(icon_name, 20, "accent"))
+    head.addWidget(IconLabel(icon_name, 20, "accent_text"))
     head.addWidget(label(title, "heading"))
     head.addStretch(1)
     card.layout_.addLayout(head)
@@ -89,11 +91,8 @@ class ThreatPage(Page):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["xl"])
 
-        head = QVBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(label("Threat model", "title"))
-        head.addWidget(label("What stands between your secrets and someone who gets hold of the vault file.",
-                             "muted", wrap=True))
+        head, _ = page_header(
+            "Threat model", "What stands between your secrets and someone who gets hold of the vault file.", back=("Tools", lambda: ctx.navigate("tools")))
         col.addLayout(head)
 
         # Key derivation settings
@@ -198,7 +197,7 @@ class ThreatPage(Page):
         col.addWidget(Banner(threat_model.DISCLAIMER, "info", "info"))
         col.addStretch(1)
         page_layout(self, content, max_width=960)
-        theme.bus.theme_changed.connect(lambda: alive(self) and self._fill_distribution())
+        theme.follow(self, ThreatPage._fill_distribution)
 
     # ---------------------------------------------------------------- refresh
 
@@ -224,7 +223,7 @@ class ThreatPage(Page):
     def _fill_distribution(self):
         counts = [0] * len(BUCKETS)
         for type_id in ("credential", "wifi"):
-            for entry in self.ctx.service.entries(type_id):
+            for entry in self.ctx.service.manager.list_entries(type_id):
                 value = getattr(entry, "password", "") or ""
                 if not value:
                     continue
@@ -240,8 +239,8 @@ class ThreatPage(Page):
             count.setText(f"{n}  ({span})")
         self.dist_note.setText(
             "No login or Wi-Fi passwords yet." if not total else
-            f"{total} password{'' if total == 1 else 's'} checked. Strength is estimated from length and "
-            "character types, so a password built from a common word scores higher than it deserves.")
+            f"{total} password{'' if total == 1 else 's'} checked. Strength is estimated from length, "
+            "character types and a list of common passwords. Vault health names the weak ones.")
 
     # ---------------------------------------------------------------- benchmark
 

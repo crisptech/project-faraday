@@ -13,15 +13,16 @@ if os.path.exists("README.md"):
 
 setup(
     name="project-faraday",
-    version="3.0.0",
+    version="4.0.0",
     author="Project Faraday Contributors",
     description="An offline-first password vault for storing credentials and cryptocurrency addresses",
     long_description=long_description if long_description else "An offline-first password vault",
     long_description_content_type="text/markdown" if long_description else None,
-    url="https://github.com/puretechteam/project-faraday",
+    url="https://github.com/crisptech/project-faraday",
     packages=find_packages(exclude=("tests", "tests.*")),
     package_data={
-        "faraday.qt": ["resources/icons/lucide/*.svg", "resources/icons/lucide/LICENSE-lucide.txt"],
+        "faraday.qt": ["resources/icons/lucide/*.svg", "resources/icons/lucide/LICENSE-lucide.txt",
+                       "resources/fonts/*.ttf", "resources/fonts/LICENSE-IBM-Plex.txt"],
         "faraday.generator": ["eff_large_wordlist.txt", "WORDLIST_ATTRIBUTION.md"],
     },
     classifiers=[
@@ -45,6 +46,7 @@ setup(
         "cryptography>=41,<43",
         "cbor2>=5.4,<6.0",
         "PySide6>=6.8,<7",
+        'winrt-Windows.Security.Credentials>=4!10.0.28000,<4!11; sys_platform == "win32" and python_version >= "3.11"',
     ],
     entry_points={
         "console_scripts": [

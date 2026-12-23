@@ -37,12 +37,18 @@ class ClipboardService(QObject):
         self._timer.timeout.connect(self.clear_if_ours)
 
     def copy(self, text: str, label: str = "Copied", secret: bool = True) -> None:
-        mime = QMimeData()
-        mime.setText(text)
-        if secret and sys.platform == "win32":
-            for name, data in _WIN_FORMATS.items():
-                mime.setData(f'application/x-qt-windows-mime;value="{name}"', data)
-        QGuiApplication.clipboard().setMimeData(mime)
+        clipboard = QGuiApplication.clipboard()
+        if secret:
+            mime = QMimeData()
+            mime.setText(text)
+            if sys.platform == "win32":
+                for name, data in _WIN_FORMATS.items():
+                    mime.setData(f'application/x-qt-windows-mime;value="{name}"', data)
+            clipboard.setMimeData(mime)
+        else:
+            # This stays on the clipboard after a lock, and a QMimeData made here and still there when
+            # the app ends crashes it. Qt makes its own from plain text.
+            clipboard.setText(text)
         seconds = int(self.settings.clipboard_seconds) if secret else 0
         if secret:
             self._digest = _digest(text)

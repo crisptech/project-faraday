@@ -10,12 +10,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QStackedWidget, QTableWidget,
-    QTableWidgetItem, QVBoxLayout,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ... import access_log
 from .. import icons, theme
-from ..context import Page
+from ..context import PAGE_MARGINS, Page, centre
 from ..design.components import page_header
 from ..services.guard import CRITICAL
 from ..widgets.common import EmptyState, alive, button, icon_button, label
@@ -40,9 +40,12 @@ class AccessLogPage(Page):
 
     def __init__(self, ctx, parent=None):
         super().__init__(ctx, parent)
-        # Full width: the table needs the room, so no centred column here.
-        col = QVBoxLayout(self)
-        col.setContentsMargins(36, 28, 36, 32)
+        # The table scrolls, not the page, so there is no scroll_page here.
+        row, content = QHBoxLayout(self), QWidget()
+        row.setContentsMargins(*PAGE_MARGINS)
+        centre(row, content)
+        col = QVBoxLayout(content)
+        col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["lg"])
 
         head, _ = page_header(
@@ -69,6 +72,7 @@ class AccessLogPage(Page):
 
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(COLUMNS)
+        self.table.setAccessibleName("Events")
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)

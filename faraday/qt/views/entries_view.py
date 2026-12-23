@@ -10,10 +10,10 @@ from datetime import datetime
 from typing import Callable, List, Optional
 
 from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QMenu,
-    QPlainTextEdit, QPushButton, QScrollArea, QStyle, QStyledItemDelegate, QToolTip, QVBoxLayout, QWidget,
+    QBoxLayout, QCheckBox, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QMenu,
+    QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate, QToolTip, QVBoxLayout, QWidget,
 )
 
 from ... import totp
@@ -23,16 +23,17 @@ from ...models.schema import REGISTRY, TypeSpec, is_secret, spec_for
 from .. import icons, theme
 from ..context import Page
 from ..design import motion
-from ..design.components import Avatar, ElidedLabel, chip, paint_avatar
-from ..design.tokens import FIELD_ROW, LIST_PANE, LIST_ROW
+from ..design.components import Avatar, ElidedLabel, FlowLayout, WrappedText, chip, paint_avatar
+from ..design.tokens import FIELD_ROW, LIST_PANE, LIST_PANE_MIN
 from ..formats import local_time, plural, relative
 from ..services import actions
 from ..services.guard import SENSITIVE
 from ..services.vault_service import EntrySummary
 from ..widgets.common import (
-    Banner, EmptyState, IconLabel, SecretLineEdit, alive, button, divider, icon_button, label, set_icon_name,
+    STRENGTH_ROLES, Banner, EmptyState, IconLabel, SecretLineEdit, alive, button, divider, icon_button, label,
+    set_button_icon, set_icon_name,
 )
-from ..widgets.dialogs import FaradayDialog, message
+from ..widgets.dialogs import FaradayDialog, confirm, message
 from .new_item import new_item_menu
 
 MASK = "\u2022" * 12
@@ -85,7 +86,7 @@ class EntryListModel(QAbstractListModel):
         return -1
 
 
-BADGES = (("weak", "Weak", "warning"), ("reused", "Reused", "warning"), ("expired", "Expired", "danger"),
+BADGES = (("weak", "Weak", "danger"), ("reused", "Reused", "warning"), ("expired", "Expired", "danger"),
           ("expiring", "Expiring", "warning"))
 
 
@@ -105,7 +106,7 @@ class EntryDelegate(QStyledItemDelegate):
         self.show_type, self.flags, self.on_copy = show_type, flags, on_copy
 
     def sizeHint(self, option, index):
-        return QSize(option.rect.width(), LIST_ROW)
+        return QSize(option.rect.width(), theme.list_row())
 
     @staticmethod
     def _copy_keys(row: EntrySummary) -> List[tuple]:
@@ -153,8 +154,10 @@ class EntryDelegate(QStyledItemDelegate):
             font.setWeight(QFont.Medium)
             painter.setFont(font)
             fm = painter.fontMetrics()
+            high = fm.height() + 4
             for text, role in reversed(row_badges(row, self.flags(row.entry_id))):
-                box = QRect(right - fm.horizontalAdvance(text) - 14, middle - 8, fm.horizontalAdvance(text) + 14, 18)
+                wide = fm.horizontalAdvance(text) + 14
+                box = QRect(right - wide, middle - high // 2 + 1, wide, high)
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(QColor(p.surface_alt))
                 painter.drawRoundedRect(box, 4, 4)
@@ -170,9 +173,9 @@ class EntryDelegate(QStyledItemDelegate):
         painter.setPen(QColor(p.text))
         fm = painter.fontMetrics()
         title = fm.elidedText(row.title or "Untitled", Qt.ElideRight, width - (18 if row.favorite else 0))
-        painter.drawText(QRect(left, middle - 19, width, 20), Qt.AlignLeft | Qt.AlignVCenter, title)
+        painter.drawText(QRect(left, middle - fm.height(), width, fm.height()), Qt.AlignLeft | Qt.AlignVCenter, title)
         if row.favorite:
-            painter.drawPixmap(left + fm.horizontalAdvance(title) + 6, middle - 15,
+            painter.drawPixmap(left + fm.horizontalAdvance(title) + 6, middle - fm.height() // 2 - 6,
                                icons.pixmap("star", p.accent_text, 12, fill=True))
         sub = row.subtitle
         if self.show_type:
@@ -182,8 +185,9 @@ class EntryDelegate(QStyledItemDelegate):
         font.setPixelSize(theme.font_px(12))
         painter.setFont(font)
         painter.setPen(QColor(p.text_muted))
-        painter.drawText(QRect(left, middle + 2, width, 17), Qt.AlignLeft | Qt.AlignVCenter,
-                         painter.fontMetrics().elidedText(sub, Qt.ElideRight, width))
+        fm = painter.fontMetrics()
+        painter.drawText(QRect(left, middle + 2, width, fm.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                         fm.elidedText(sub, Qt.ElideRight, width))
         painter.restore()
 
     def _button_at(self, option, index, pos: QPoint) -> Optional[tuple]:
@@ -211,6 +215,25 @@ class EntryDelegate(QStyledItemDelegate):
 
 # ---------------------------------------------------------------- detail pane
 
+CAPTION = 112
+
+
+def caption_and_value(caption: QLabel) -> QBoxLayout:
+    """A layout for a caption and its value. ``set_narrow`` puts them side by side or on two lines."""
+    box = QBoxLayout(QBoxLayout.LeftToRight)
+    box.setSpacing(4)
+    caption.setFixedWidth(theme.font_px(CAPTION))
+    box.addWidget(caption)
+    return box
+
+
+def set_narrow(box: QBoxLayout, caption: QLabel, narrow: bool) -> None:
+    box.setDirection(QBoxLayout.TopToBottom if narrow else QBoxLayout.LeftToRight)
+    box.setSpacing(1 if narrow else 4)
+    caption.setMinimumWidth(0 if narrow else theme.font_px(CAPTION))
+    caption.setMaximumWidth(16777215 if narrow else theme.font_px(CAPTION))
+
+
 class ValueRow(QWidget):
     """Label, value and actions on one line. Secrets stay masked until revealed."""
 
@@ -225,19 +248,17 @@ class ValueRow(QWidget):
         row.setSpacing(4)
         self.setMinimumHeight(FIELD_ROW)
         side = Qt.AlignTop if multiline else Qt.AlignVCenter
-        caption = label(name, "muted", wrap=True)
-        caption.setFixedWidth(112)
+        self.caption = label(name, "muted", wrap=True)
+        self.caption.setTextFormat(Qt.PlainText)
+        self.pair = caption_and_value(self.caption)
+        self.value = WrappedText("", "secret" if secret else "mono" if mono else "value")
+        self.value.setAccessibleName(name)
+        self.pair.addWidget(self.value, 1)
+        self.pair.setAlignment(self.value, side)
+        self.pair.setAlignment(self.caption, side)
         if multiline:
-            caption.setContentsMargins(0, 7, 0, 0)
-        row.addWidget(caption, 0, side)
-        self.value = QLabel()
-        self.value.setTextFormat(Qt.PlainText)
-        self.value.setWordWrap(True)
-        self.value.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.value.setProperty("role", "secret" if secret else "mono" if mono else "value")
-        if multiline:
-            self.value.setContentsMargins(0, 7, 0, 7)
-        row.addWidget(self.value, 1, side)
+            self.pair.setContentsMargins(0, 7, 0, 7)
+        row.addLayout(self.pair, 1)
         if note:
             row.addWidget(label(*note), 0, side)
             row.addSpacing(8)
@@ -256,6 +277,9 @@ class ValueRow(QWidget):
         if copyable:
             row.addWidget(icon_button("copy", f"Copy {name.lower()}", self.copy, size=16), 0, side)
 
+    def set_narrow(self, narrow: bool):
+        set_narrow(self.pair, self.caption, narrow)
+
     def toggle_reveal(self):
         if self._hide_timer.isActive():
             self.mask()
@@ -264,6 +288,7 @@ class ValueRow(QWidget):
             return
         self.value.setText(self.get())
         self.reveal_btn.setToolTip(f"Hide {self.name.lower()}")
+        self.reveal_btn.setAccessibleName(f"Hide {self.name.lower()}")
         set_icon_name(self.reveal_btn, "eye-off", 16)
         self._hide_timer.start(int(self.ctx.settings.reveal_seconds) * 1000)
 
@@ -273,6 +298,7 @@ class ValueRow(QWidget):
             self.value.setText(self._masked_text)
             set_icon_name(self.reveal_btn, "eye", 16)
             self.reveal_btn.setToolTip(f"Show {self.name.lower()}")
+            self.reveal_btn.setAccessibleName(f"Show {self.name.lower()}")
 
     def copy(self):
         text = self.get()
@@ -292,7 +318,8 @@ class FieldRow(ValueRow):
         note, extra = (), None
         if f.generator:
             strength = strength_label(estimate_entropy(text))
-            note = (strength, {"Weak": "error", "Fair": "warning"}.get(strength, "success"))
+            role = STRENGTH_ROLES[strength]
+            note = (strength, "error" if role == "danger" else role)
         if (spec.type_id, f.key) == ("credential", "url") and actions.web_address(text):
             extra = icon_button("external-link", "Open website", lambda: actions.open_website(text), size=16)
         super().__init__(
@@ -339,29 +366,35 @@ class TotpCard(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(16, 7, 8, 7)
         row.setSpacing(4)
-        caption = label("2FA code", "muted")
-        caption.setFixedWidth(112)
-        row.addWidget(caption)
+        self.caption = label("2FA code", "muted")
+        self.pair = caption_and_value(self.caption)
+        row.addLayout(self.pair, 1)
         try:
             self.params = totp.parse(secret)
         except ValueError as exc:
             self.params = None
-            row.addWidget(label(f"No live code: {exc}.", "warning", wrap=True), 1)
+            self.pair.addWidget(label(f"No live code: {exc}.", "warning", wrap=True), 1)
             return
+        live = QHBoxLayout()
+        live.setSpacing(4)
+        self.pair.addLayout(live, 1)
         self.code = label("", "code", selectable=True)
-        row.addWidget(self.code)
-        row.addSpacing(10)
+        live.addWidget(self.code)
+        live.addSpacing(10)
         self.ring = CountdownRing(self.params.period)
-        row.addWidget(self.ring)
+        live.addWidget(self.ring)
         self.seconds = label("", "small")
-        row.addSpacing(4)
-        row.addWidget(self.seconds)
-        row.addStretch(1)
+        live.addSpacing(4)
+        live.addWidget(self.seconds)
+        live.addStretch(1)
         row.addWidget(icon_button("copy", "Copy 2FA code", self.copy, size=16))
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(1000)
         self.tick()
+
+    def set_narrow(self, narrow: bool):
+        set_narrow(self.pair, self.caption, narrow)
 
     def tick(self):
         value = totp.code(self.params)
@@ -409,8 +442,9 @@ class PasswordHistory(RowCard):
         self.arrow = IconLabel("chevron-right", 15, "text_muted")
         when = local_time(datetime.fromisoformat(entry.password_history[0]["changed"]))
         parts = [(IconLabel("history", 16, "text_muted"), 0),
-                 (label(plural(count, "previous password")), 1),
-                 (label(f"Last changed {when:%d %b %Y}", "small"), 0), (self.arrow, 0)]
+                 (label(plural(count, "previous password")), 0),
+                 (ElidedLabel(f"Last changed {when:%d %b %Y}", "small"), 1), (self.arrow, 0)]
+        parts[2][0].setAlignment(Qt.AlignRight)
         for widget, stretch in parts:
             widget.setAttribute(Qt.WA_TransparentForMouseEvents)
             inner.addWidget(widget, stretch)
@@ -443,6 +477,7 @@ class PasswordHistory(RowCard):
             when = local_time(datetime.fromisoformat(old["changed"]))
             row = ValueRow(self.view.ctx, "Old password", lambda i=i: self._old(i), secret=True,
                            note=(f"until {when:%d %b %Y}", "small"))
+            row.set_narrow(self.view.narrow)
             col.addWidget(row)
         col.addWidget(divider())
         foot = QHBoxLayout()
@@ -466,6 +501,8 @@ class EntryDetail(QWidget):
         self.ctx = ctx
         self.entries_view = entries_view
         self.entry_id: Optional[str] = None
+        self.narrow = False
+        self.avatar: Optional[QWidget] = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.scroll = QScrollArea()
@@ -476,8 +513,26 @@ class EntryDetail(QWidget):
         self.clear()
 
     def clear(self):
-        self.entry_id = None
+        self.entry_id = self.avatar = None
         self.scroll.setWidget(self.entries_view.empty_state())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.narrow != self._is_narrow() and self.entry_id:
+            self._fit(self.scroll.widget())
+
+    def _is_narrow(self) -> bool:
+        return self.width() < theme.font_px(520)
+
+    def _fit(self, body: QWidget):
+        """In a narrow pane put values under their captions, so every button stays in view."""
+        self.narrow = self._is_narrow()
+        side = 18 if self.narrow else 32
+        body.layout().setContentsMargins(side, 28, side, 28)
+        self.avatar.setVisible(not self.narrow)  # the list next to it shows the same tile
+        for kind in (ValueRow, TotpCard):
+            for row in body.findChildren(kind):
+                row.set_narrow(self.narrow)
 
     def show_entry(self, entry_id: str):
         entry = self.ctx.service.entry(entry_id)
@@ -490,7 +545,6 @@ class EntryDetail(QWidget):
         spec = spec_for(entry)
         body = QWidget()
         col = QVBoxLayout(body)
-        col.setContentsMargins(32, 28, 32, 28)
         col.setSpacing(20)
         col.addLayout(self._header(entry, spec))
         if spec is None:
@@ -509,6 +563,7 @@ class EntryDetail(QWidget):
         col.addWidget(label(" ".join(d for d in dates if d), "small"))
         col.addStretch(1)
         body.setMaximumWidth(860)
+        self._fit(body)
         self.scroll.setWidget(body)
         if fresh:
             motion.fade_in(body)
@@ -519,19 +574,23 @@ class EntryDetail(QWidget):
         head = QHBoxLayout()
         head.setSpacing(6)
         title = schema.entry_title(entry)
-        head.addWidget(Avatar(title, 56, "" if spec else "file-question"), 0, Qt.AlignTop)
-        head.addSpacing(10)
+        self.avatar = QWidget()
+        holder = QHBoxLayout(self.avatar)
+        holder.setContentsMargins(0, 0, 10, 0)
+        holder.addWidget(Avatar(title, 56, "" if spec else "file-question"))
+        head.addWidget(self.avatar, 0, Qt.AlignTop)
         titles = QVBoxLayout()
         titles.setSpacing(6)
-        heading = label(title, "title", wrap=True, selectable=True)
-        heading.setTextFormat(Qt.PlainText)
+        heading = WrappedText(title, "title")
+        heading.setAccessibleName("Title")
         titles.addWidget(heading)
-        chips = QHBoxLayout()
-        chips.setSpacing(6)
+        chips = FlowLayout()
         chips.addWidget(chip(spec.label if spec else "Unreadable item"))
         for tag in (entry.tags or [])[:6] if spec else []:
-            chips.addWidget(chip(f"# {tag}", "tag"))
-        chips.addStretch(1)
+            tag_chip = chip(f"# {tag}" if len(tag) <= 24 else f"# {tag[:23]}\u2026", "tag")
+            tag_chip.setTextFormat(Qt.PlainText)
+            tag_chip.setToolTip(tag)
+            chips.addWidget(tag_chip)
         titles.addLayout(chips)
         head.addLayout(titles, 1)
         if spec:
@@ -595,15 +654,8 @@ class EntryDetail(QWidget):
                 lambda e: message(self.ctx.window, "Could not save", str(e), "error"))
 
     def edit(self, focus: str = ""):
-        entry = self._entry()
-        spec = spec_for(entry) if entry else None
-        if not spec or not self.ctx.guard.require(SENSITIVE, self, "edit this item"):
-            return
-        entry = self._entry()  # read again: a PIN prompt may have been open for a while
-        if entry is None or not alive(self):
-            return
-        EntryEditor(self.window(), self.ctx, spec, entry, on_saved=self.entries_view.select,
-                    focus=focus if isinstance(focus, str) else "").exec()
+        if self.entry_id:
+            edit_entry(self.ctx, self, self.entry_id, self.entries_view.select, focus if isinstance(focus, str) else "")
 
     def delete(self):
         entry = self._entry()
@@ -629,6 +681,18 @@ class EntryDetail(QWidget):
 
 # ---------------------------------------------------------------- editor
 
+def edit_entry(ctx, parent: QWidget, entry_id: str, on_saved: Optional[Callable] = None, focus: str = "") -> None:
+    """Open the editor for an item, after the PIN guard, with the cursor in the field ``focus``."""
+    entry = ctx.service.entry(entry_id)
+    spec = spec_for(entry) if entry else None
+    if not spec or not ctx.guard.require(SENSITIVE, parent, "edit this item"):
+        return
+    entry = ctx.service.entry(entry_id)  # read again: a PIN prompt may have been open for a while
+    if entry is None or not alive(parent):
+        return
+    EntryEditor(parent.window(), ctx, spec, entry, on_saved=on_saved, focus=focus).exec()
+
+
 class CustomFields(QWidget):
     """Extra label and value pairs the user adds to an item."""
 
@@ -650,9 +714,11 @@ class CustomFields(QWidget):
         line.setSpacing(6)
         name = QLineEdit(stored.get("label", ""))
         name.setPlaceholderText("Label")
+        name.setAccessibleName("Field label")
         name.setFixedWidth(130)
         value = QPlainTextEdit(stored["value"]) if "\n" in stored.get("value", "") else QLineEdit(stored.get("value", ""))
         value.setPlaceholderText("Value")
+        value.setAccessibleName("Field value")
         if isinstance(value, QPlainTextEdit):
             value.setFixedHeight(84)
         hide = QCheckBox("Secret")
@@ -713,6 +779,8 @@ class EntryEditor(FaradayDialog):
         for f in spec.editable_fields:
             fcol.addWidget(label(f.label + (" (required)" if f.required else ""), "overline"))
             widget = self._make_input(f, values.get(f.key, ""))
+            widget.setAccessibleName(f.label + (", required" if f.required else ""))
+            (widget.currentTextChanged if isinstance(widget, QComboBox) else widget.textChanged).connect(self._edited)
             self.inputs[f.key] = widget
             fcol.addWidget(widget)
             msg = label("", "error", wrap=True)
@@ -723,6 +791,7 @@ class EntryEditor(FaradayDialog):
         fcol.addWidget(label("Tags", "overline"))
         self.tags = QLineEdit(", ".join((existing.tags if existing else tags) or []))
         self.tags.setPlaceholderText("Separate with commas, e.g. work, finance")
+        self.tags.setAccessibleName("Tags")
         completer = TagCompleter(list(ctx.service.tags()), self.tags)
         completer.setCaseSensitivity(Qt.CaseInsensitive)
         self.tags.setCompleter(completer)
@@ -732,7 +801,7 @@ class EntryEditor(FaradayDialog):
         self.custom = CustomFields((existing.custom_fields if existing else None) or [])
         fcol.addWidget(self.custom)
         fcol.addStretch(1)
-        scroll = QScrollArea()
+        self.scroll = scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setWidget(form)
@@ -745,6 +814,34 @@ class EntryEditor(FaradayDialog):
         if first:
             first.setFocus()
             QTimer.singleShot(0, lambda: alive(self) and scroll.ensureWidgetVisible(first))
+        self._before = self._typed()
+
+    def _typed(self) -> tuple:
+        return [self._read(w) for w in self.inputs.values()], self.tags.text(), self.custom.values()
+
+    def _edited(self, *_):
+        """A changed field needs its warnings looked at again."""
+        self._warned = False
+        self.save_btn.setText("Save")
+
+    def reject(self):
+        """Esc, Cancel and the close button. Asks before dropping changes, unless the vault has locked."""
+        if self.ctx.service.is_unlocked and self.save_btn.isEnabled() and self._typed() != self._before:
+            if not confirm(self, "Discard your changes?", "What you typed in this window has not been saved.",
+                           "Discard", danger=True, cancel_text="Keep editing") or not alive(self):
+                return
+        super().reject()
+
+    def _reveal(self, key: str, focus: bool):
+        """Bring a field and the message under it into view."""
+        if focus:
+            self.inputs[key].setFocus()
+
+        def scroll():
+            if alive(self):
+                for widget in (self.messages[key], self.inputs[key]):
+                    self.scroll.ensureWidgetVisible(widget, 0, 30)
+        QTimer.singleShot(0, scroll)  # once the message has its place in the layout
 
     def _make_input(self, f, value: str) -> QWidget:
         if f.kind == schema.SECRET:
@@ -801,11 +898,16 @@ class EntryEditor(FaradayDialog):
                 self._set_state(key, warnings[key], "warning")
             else:
                 self._set_state(key, "", "error")
+        first = next((key for key in self.inputs if key in (errors or warnings)), None)
         if errors:
+            if first:
+                self._reveal(first, focus=True)
             return
         if warnings and not self._warned:
             self._warned = True
             self.save_btn.setText("Save anyway")
+            if first:
+                self._reveal(first, focus=False)
             return
         values["tags"] = self.tags.text()
         values["custom_fields"] = self.custom.values()
@@ -848,10 +950,12 @@ class DocumentAddDialog(FaradayDialog):
         self.body.addWidget(label("Category", "overline"))
         self.category = QComboBox()
         self.category.setEditable(True)
+        self.category.setAccessibleName("Category")
         self.category.addItems(list(schema.DOCUMENT_CATEGORIES))
         self.body.addWidget(self.category)
         self.body.addWidget(label("Note", "overline"))
         self.note = QLineEdit()
+        self.note.setAccessibleName("Note")
         self.body.addWidget(self.note)
         self.error = label("", "error", wrap=True)
         self.error.hide()
@@ -898,7 +1002,7 @@ class EntriesView(Page):
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        left = QFrame()
+        self.pane = left = QFrame()
         left.setObjectName("ListPane")
         left.setFixedWidth(LIST_PANE)
         lcol = QVBoxLayout(left)
@@ -907,7 +1011,10 @@ class EntriesView(Page):
         head = QHBoxLayout()
         head.setContentsMargins(10, 0, 4, 0)
         head.setSpacing(4)
-        head.addWidget(ElidedLabel(self.title, "page") if self.tag else label(self.title, "page"), 1 if self.tag else 0)
+        name = ElidedLabel(self.title, "page")
+        name.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        name.setToolTip(self.title)
+        head.addWidget(name)
         head.addSpacing(4)
         self.count = label("", "muted")
         head.addWidget(self.count)
@@ -917,6 +1024,7 @@ class EntriesView(Page):
         head.addWidget(self.sort_btn)
         head.addSpacing(4)
         self.new_btn = button("New", "primary", "plus", self.new_entry, "New item (Ctrl+N)")
+        self.new_btn.setAccessibleName("New item")
         head.addWidget(self.new_btn)
         lcol.addLayout(head)
         self.filter = QLineEdit()
@@ -947,8 +1055,23 @@ class EntriesView(Page):
         outer.addWidget(self.detail, 1)
         ctx.service.entriesChanged.connect(self._on_entries_changed)
         theme.bus.theme_changed.connect(self._on_entries_changed)
+        theme.follow(self.list, QListView.doItemsLayout)  # rows are as tall as the text needs
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        width = max(LIST_PANE_MIN, min(LIST_PANE, round(self.width() * 0.39)))
+        if width != self.pane.width():
+            self.pane.setFixedWidth(width)
+            roomy = width > LIST_PANE - 40
+            self.new_btn.setText("New" if roomy else "")
+            set_button_icon(self.new_btn)  # without text the icon needs no gap
 
     def empty_state(self) -> QWidget:
+        needle = self.filter.text().strip()
+        if self._all and needle and not self.model.rows:
+            shown = needle if len(needle) <= 40 else needle[:39] + "\u2026"
+            return EmptyState("search", f"Nothing matches \"{shown}\"", "The filter looks at names, tags and every field "
+                              "that is not secret.", button("Clear filter", on_click=self._hide_filter))
         if self._all:
             what = self.spec.label.lower() if self.spec else "item"
             return EmptyState(self.spec.icon if self.spec else "layers", f"Select {'an' if what[0] in 'aeiou' else 'a'} {what}",
@@ -996,13 +1119,16 @@ class EntriesView(Page):
 
     def _apply_filter(self, select: Optional[str] = None, changed: bool = False):
         """Fill the list. ``changed`` means the items themselves may differ, so the open one is redrawn too."""
-        select = select or self.detail.entry_id
+        select, before = select or self.detail.entry_id, self.list.currentIndex().row()
         needle = self.filter.text().strip().lower()
         rows = [r for r in self._all if needle in r.search_text] if needle else self._all
         self._syncing = True
         try:
             self.model.set_rows(rows)
             row = self.model.row_of(select) if select else -1
+            if row < 0 <= before and changed and rows and all(r.entry_id != select for r in self._all):
+                row = min(before, len(rows) - 1)  # the open item was deleted: go on with the next one
+                select = rows[row].entry_id
             if row >= 0:
                 self.list.setCurrentIndex(self.model.index(row))
         finally:
@@ -1046,6 +1172,9 @@ class EntriesView(Page):
                 if not self.list.currentIndex().isValid() and self.model.rows:
                     self.list.setCurrentIndex(self.model.index(0))
                 return True
+            if obj is self.list and event.matches(QKeySequence.Copy):
+                self.copy_primary()  # Qt would copy the title
+                return True
             typed = event.text()
             if obj is self.list and typed and typed.isprintable() and not typed.isspace() and \
                     not event.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
@@ -1087,9 +1216,9 @@ class EntriesView(Page):
             return
         EntryEditor(self.window(), self.ctx, self.spec, on_saved=self.select).exec()
 
-    def edit_selected(self, focus: str = ""):
+    def edit_selected(self):
         if self.detail.entry_id:
-            self.detail.edit(focus)
+            self.detail.edit()
 
     def delete_selected(self):
         if self.detail.entry_id:

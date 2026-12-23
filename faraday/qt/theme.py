@@ -63,6 +63,7 @@ class Palette:
     danger: str
     warning: str
     success: str
+    field_border: str     # outline of inputs, 3:1 against the page so it can be seen
     avatars: Tuple[Tuple[str, str], ...] = ()
 
     def avatar(self, title: str) -> Tuple[str, str]:
@@ -146,6 +147,7 @@ def build_palette(mode: str, accent: str = "", overrides: Optional[Dict[str, str
         on_accent=c.get("on_accent") or _on_color(accent), accent_soft=soft,
         danger=status(c["danger"]), warning=status(c.get("warning") or ("#E2B453" if dark else "#855C00")),
         success=status(c.get("success") or ("#6CC09A" if dark else "#1F7A53")),
+        field_border=readable(c["border"], bg, surface, target=3.0),
         avatars=avatars,
     )
 
@@ -208,6 +210,7 @@ QPushButton[variant="primary"]:focus { border: 1px solid $text; }
 QPushButton[variant="primary"]:disabled { background: $accent_soft; color: $text_muted; border-color: $accent_soft; }
 QPushButton[variant="danger"] { background: transparent; color: $danger; border: 1px solid $danger; }
 QPushButton[variant="danger"]:hover { background: ${danger_soft}; }
+QPushButton[variant="danger"]:focus { background: ${danger_soft}; border: 1px solid $text; }
 QPushButton[variant="ghost"], QToolButton[variant="ghost"] { background: transparent; border: 1px solid transparent; }
 QPushButton[variant="ghost"]:hover, QToolButton[variant="ghost"]:hover { background: $hover; }
 QPushButton[variant="ghost"]:focus, QToolButton[variant="ghost"]:focus { border: 1px solid $accent; }
@@ -217,7 +220,9 @@ QPushButton[variant="link"]:focus { border: 1px solid $accent; }
 QPushButton[variant="quick"] { background: transparent; border: 1px solid transparent; color: $accent_text; padding: 0 5px; min-height: 26px; font-size: ${fs_small}px; }
 QPushButton[variant="quick"]:hover { background: $accent_soft; }
 QPushButton[variant="quick"]:focus { border: 1px solid $accent; }
-QPushButton[variant="row"] { background: transparent; border: none; text-align: left; border-radius: ${r_md}px; padding: 0 16px; min-height: 46px; }
+QPushButton[variant="row"] { background: transparent; border: 1px solid transparent; text-align: left; border-radius: ${r_md}px; padding: 0 16px; min-height: 46px; }
+QPushButton[variant="row"]:hover { background: $hover; }
+QPushButton[variant="row"]:focus { border: 1px solid $accent; }
 QToolButton[variant="icon"] { background: transparent; border: 1px solid transparent; padding: 0; border-radius: ${r_sm}px;
     min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px; }
 QToolButton[variant="icon"]:hover { background: $hover; }
@@ -229,18 +234,18 @@ QPushButton#Search:hover { border-color: $text_muted; }
 QPushButton#VaultName { background: transparent; border: 1px solid transparent; font-weight: 600; padding: 0 6px; min-height: 28px; }
 QPushButton#VaultName:hover { background: $hover; }
 QPushButton#VaultName:focus { border: 1px solid $accent; }
-QPushButton[variant="swatch"] { border-radius: 14px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; padding: 0; border: 2px solid transparent; }
-QPushButton[variant="swatch"]:checked { border: 2px solid $text; }
 
 /* Inputs */
 QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QComboBox {
-    background: $surface; border: 1px solid $border; border-radius: ${r_sm}px;
+    background: $surface; border: 1px solid $field_border; border-radius: ${r_sm}px;
     padding: 6px 10px; selection-background-color: $accent; selection-color: $on_accent;
 }
 QLineEdit:hover, QPlainTextEdit:hover, QSpinBox:hover, QComboBox:hover { border-color: $text_muted; }
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus { border: 1px solid $accent; }
 QLineEdit[invalid="true"], QPlainTextEdit[invalid="true"] { border: 1px solid $danger; }
 QLineEdit:read-only { background: $surface_alt; }
+QComboBox:disabled { color: $text_muted; border-color: $border; }
+QLineEdit QToolButton { background: transparent; border: none; padding: 0; min-height: 0; }
 QLineEdit[scale="large"] { padding: 0 44px 0 14px; min-height: 42px; font-size: ${fs_heading}px; border-radius: ${r_row}px; }
 QPushButton[scale="large"] { min-height: 40px; font-size: ${fs_value}px; border-radius: ${r_row}px; }
 QLineEdit#SearchBox { background: transparent; border: none; border-radius: 0; padding: 12px 4px; font-size: ${fs_query}px; }
@@ -330,6 +335,11 @@ def current() -> Palette:
 
 def font_px(base: float = 13.0) -> int:
     return round(base * _font_scale)
+
+
+def list_row() -> int:
+    """Height of an item in a list: two lines of text and a gap, so it grows with the text size."""
+    return round(18 + 38 * _font_scale)
 
 
 def stylesheet(p: Palette, font_scale: float = 1.0, check_icon: str = "", down_icon: str = "") -> str:

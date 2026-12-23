@@ -3,7 +3,6 @@
 from typing import Callable, Optional
 
 from PySide6.QtCore import QEvent, QPropertyAnimation, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtWidgets import (
     QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton,
     QSizePolicy, QToolButton, QVBoxLayout, QWidget,
@@ -151,6 +150,9 @@ class Banner(QFrame):
             theme.repolish(self)
 
 
+STRENGTH_ROLES = {"Weak": "danger", "Fair": "warning", "Strong": "success", "Very strong": "success"}
+
+
 class StrengthMeter(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -160,8 +162,9 @@ class StrengthMeter(QWidget):
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
         self.bar.setTextVisible(False)
+        self.bar.setAccessibleName("Password strength")
         self.text = label("", "small")
-        self.text.setMinimumWidth(150)
+        self.text.setMinimumWidth(theme.font_px(150))
         row.addWidget(self.bar, 1)
         row.addWidget(self.text)
         self.update_for("")
@@ -169,8 +172,7 @@ class StrengthMeter(QWidget):
     def update_for(self, password: str, bits: Optional[float] = None):
         bits = estimate_entropy(password) if bits is None else bits
         self.bar.setValue(min(100, int(bits / 100 * 100)))
-        p = theme.current()
-        color = p.danger if bits < 40 else p.warning if bits < 60 else p.success
+        color = getattr(theme.current(), STRENGTH_ROLES[strength_label(bits)])
         self.bar.setStyleSheet(f"QProgressBar::chunk {{ background: {color}; border-radius: 3px; }}")
         self.text.setText("" if not password else f"{strength_label(bits)}, about {int(bits)} bits")
 
@@ -217,6 +219,13 @@ class SecretLineEdit(QWidget):
             col.addWidget(self.caps)
             self.edit.installEventFilter(self)
         self.setFocusProxy(self.edit)
+        self.setAccessibleName(placeholder or "Password")
+
+    def setAccessibleName(self, name: str):
+        """Name the input itself, which is what a screen reader lands on."""
+        super().setAccessibleName(name)
+        self.edit.setAccessibleName(name)
+        self.reveal.setAccessibleName(f"Show {name.lower()}")
 
     def _toggle(self, checked: bool):
         self.edit.setEchoMode(QLineEdit.Normal if checked else QLineEdit.Password)
@@ -270,12 +279,15 @@ class EmptyState(QWidget):
         col.addWidget(ic, 0, Qt.AlignHCenter)
         t = label(title, "heading")
         t.setAlignment(Qt.AlignCenter)
+        t.setTextFormat(Qt.PlainText)
+        t.setWordWrap(True)
         col.addWidget(t)
         if text:
             d = label(text, "muted", wrap=True)
             d.setAlignment(Qt.AlignCenter)
             d.ensurePolished()
-            d.setFixedWidth(min(380, d.fontMetrics().horizontalAdvance(text) + 12))
+            d.setFixedWidth(min(theme.font_px(320), d.fontMetrics().horizontalAdvance(text) + 12))
+            d.setMinimumHeight(d.heightForWidth(d.width()))  # a centred label is not given its wrapped height
             col.addWidget(d, 0, Qt.AlignHCenter)
         if action:
             col.addSpacing(6)

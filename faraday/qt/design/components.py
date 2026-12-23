@@ -2,9 +2,11 @@
 
 from typing import Optional
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap, QRadialGradient, QTransform
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
 
 from .. import icons, theme
 
@@ -159,6 +161,7 @@ class ElidedLabel(QLabel):
             self.setProperty("role", role)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setMinimumWidth(20)
+        self.setTextFormat(Qt.PlainText)
 
     def minimumSizeHint(self):
         return QSize(20, super().minimumSizeHint().height())
@@ -171,8 +174,124 @@ class ElidedLabel(QLabel):
         painter.end()
 
 
-class Clickable(QFrame):
-    """A frame that acts like a button: click, Enter or Space emits ``activated``."""
+class WrappedText(QLabel):
+    """Selectable text that wraps, and breaks a word that is wider than the space there is, such as a long
+    address or password, instead of making the page wider. A broken word is drawn here and cannot be selected."""
+
+    BREAK = int(Qt.TextWrapAnywhere | Qt.AlignLeft | Qt.AlignVCenter)
+
+    def __init__(self, text: str = "", role: str = "value", parent=None):
+        super().__init__(parent)
+        self._measured, self._widest, self._heights = None, 0, {}
+        self.setProperty("role", role)
+        self.setTextFormat(Qt.PlainText)
+        self.setWordWrap(True)
+        self.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.setText(text)
+
+    def _breaks(self, width: int) -> bool:
+        key = (self.text(), self.font().key())
+        if key != self._measured:  # layouts ask about a hundred times for every item shown
+            measure = self.fontMetrics().horizontalAdvance
+            self._measured, self._heights = key, {}
+            self._widest = max((measure(word) for word in key[0].split()), default=0)
+        return self._widest > width
+
+    def minimumSizeHint(self):
+        return QSize(40, super().minimumSizeHint().height())
+
+    def heightForWidth(self, width):
+        broken = self._breaks(width)
+        if width not in self._heights:
+            self._heights[width] = (
+                self.fontMetrics().boundingRect(QRect(0, 0, width, 100000), self.BREAK, self.text()).height()
+                if broken and width > 0 else super().heightForWidth(width))
+        return self._heights[width]
+
+    def paintEvent(self, event):
+        broken = self._breaks(self.contentsRect().width())
+        if broken == bool(self.textInteractionFlags()):
+            self.setTextInteractionFlags(Qt.NoTextInteraction if broken else Qt.TextSelectableByMouse)
+        if not broken:
+            return super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.drawText(self.contentsRect(), self.BREAK, self.text())
+        painter.end()
+
+
+class FlowLayout(QLayout):
+    """Items side by side, continuing on the next line when the width runs out."""
+
+    def __init__(self, parent=None, spacing: int = 6):
+        super().__init__(parent)
+        self._items = []
+        self.setContentsMargins(0, 0, 0, 0)
+        self.setSpacing(spacing)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientations(Qt.Orientation(0))
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._place(QRect(0, 0, width, 0), False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._place(rect, True)
+
+    def sizeHint(self):
+        sizes = [i.sizeHint() for i in self._items if not i.isEmpty()]
+        return QSize(sum(s.width() for s in sizes) + self.spacing() * max(0, len(sizes) - 1),
+                     max((s.height() for s in sizes), default=0))
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def _place(self, rect: QRect, move: bool) -> int:
+        """Lay the items out in ``rect`` and return the height they need."""
+        lines, line, used = [], [], 0
+        for item in self._items:
+            if item.isEmpty():
+                continue
+            size = item.sizeHint()
+            if line and used + size.width() > rect.width():
+                lines.append(line)
+                line, used = [], 0
+            line.append((item, size))
+            used += size.width() + self.spacing()
+        if line:
+            lines.append(line)
+        y = rect.top()
+        for line in lines:
+            x, height = rect.left(), max(size.height() for _i, size in line)
+            for item, size in line:
+                if move:
+                    item.setGeometry(QRect(QPoint(x, y + (height - size.height()) // 2), size))
+                x += size.width() + self.spacing()
+            y += height + self.spacing()
+        return max(0, y - self.spacing() - rect.top()) if lines else 0
+
+
+class Clickable(QAbstractButton):
+    """A whole row or card that acts as one button: click, Enter or Space emits ``activated``."""
 
     activated = Signal()
 
@@ -181,11 +300,12 @@ class Clickable(QFrame):
         self.setAttribute(Qt.WA_Hover)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)  # buttons are a fixed size otherwise
+        self.clicked.connect(lambda: self.activated.emit())
         if accessible:
             self.setAccessibleName(accessible)
 
     def paintEvent(self, event):
-        super().paintEvent(event)
         if self.underMouse() or self.hasFocus():
             p = theme.current()
             painter = QPainter(self)
@@ -195,14 +315,39 @@ class Clickable(QFrame):
             painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
             painter.end()
 
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
-            self.activated.emit()
-            return
-        super().mouseReleaseEvent(event)
-
     def keyPressEvent(self, event):
-        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-            self.activated.emit()
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
             return
         super().keyPressEvent(event)
+
+
+class Swatch(QAbstractButton):
+    """A round colour to pick. The chosen one has a ring, the one with keyboard focus a box."""
+
+    def __init__(self, name: str, color: str, parent=None):
+        super().__init__(parent)
+        self.color = color
+        self.setCheckable(True)
+        self.setAttribute(Qt.WA_Hover)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(name)
+        self.setAccessibleName(f"Accent colour {name}")
+        self.setFixedSize(32, 32)
+
+    def paintEvent(self, event):
+        p = theme.current()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        middle = QPointF(16, 16)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(self.color))
+        painter.drawEllipse(middle, 9, 9)
+        painter.setBrush(Qt.NoBrush)
+        if self.isChecked() or self.underMouse():
+            painter.setPen(QPen(QColor(p.text if self.isChecked() else p.text_muted), 2))
+            painter.drawEllipse(middle, 12, 12)
+        if self.hasFocus():
+            painter.setPen(QPen(QColor(p.accent_text), 1.5))
+            painter.drawRoundedRect(QRectF(1, 1, 30, 30), 8, 8)
+        painter.end()

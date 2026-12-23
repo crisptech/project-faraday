@@ -7,17 +7,18 @@ outlives the unlocked session.
 
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractButton, QFrame, QHBoxLayout, QMenu, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+    QAbstractButton, QFrame, QHBoxLayout, QMenu, QScrollArea, QSizePolicy, QStackedWidget, QToolTip, QVBoxLayout,
+    QWidget,
 )
 
 from ...models.schema import REGISTRY
 from .. import icons, theme
 from ..context import Page
 from ..design.tokens import NAV_ROW, SIDEBAR, TITLE_BAR
-from ..widgets.common import alive
+from ..widgets.common import alive, divider
 from .about_view import AboutPage
 from .access_log_view import AccessLogPage
 from .backups_view import BackupsPage
@@ -69,6 +70,24 @@ class NavItem(QAbstractButton):
     def nextCheckState(self):
         pass  # the sidebar decides which entry is lit, once the page has really changed
 
+    def _font(self) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(theme.font_px(13))
+        font.setWeight(QFont.DemiBold if self.isChecked() else QFont.Medium)
+        return font
+
+    def label_text(self) -> str:
+        """The name as it fits beside the count."""
+        metrics = QFontMetrics(self._font())
+        count = metrics.horizontalAdvance(str(self.count)) + 8 if self.count else 0
+        return metrics.elidedText(self.text(), Qt.ElideRight, self.width() - 36 - 10 - count)
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip and self.label_text() != self.text():
+            QToolTip.showText(event.globalPos(), self.text(), self)
+            return True
+        return super().event(event)
+
     def paintEvent(self, event):
         p = theme.current()
         painter = QPainter(self)
@@ -79,9 +98,7 @@ class NavItem(QAbstractButton):
             painter.setBrush(QColor(p.accent_soft if on else p.hover if hover else p.side))
             painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
         ink = p.text if on or hover else p.text_muted
-        font = QFont(self.font())
-        font.setPixelSize(theme.font_px(13))
-        font.setWeight(QFont.DemiBold if on else QFont.Medium)
+        font = self._font()
         painter.setFont(font)
         middle = self.height() // 2
         if self.key.startswith(TAG):
@@ -90,9 +107,8 @@ class NavItem(QAbstractButton):
         else:
             painter.drawPixmap(10, middle - 8, icons.pixmap(self.icon_name, p.accent_text if on else ink, 16))
         painter.setPen(QColor(ink))
-        width = self.width() - 36 - (44 if self.count else 10)
-        painter.drawText(QRect(36, 0, width, self.height()), Qt.AlignLeft | Qt.AlignVCenter,
-                         painter.fontMetrics().elidedText(self.text(), Qt.ElideRight, width))
+        painter.drawText(QRect(36, 0, self.width() - 36, self.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                         self.label_text())
         if self.count:
             font.setWeight(QFont.Normal)
             font.setPixelSize(theme.font_px(12))
@@ -124,6 +140,8 @@ class Sidebar(QFrame):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setFocusPolicy(Qt.NoFocus)
         outer.addWidget(self.scroll, 1)
+        outer.addWidget(divider())
+        outer.addSpacing(6)
         self._foot = QVBoxLayout()
         self._foot.setSpacing(1)
         outer.addLayout(self._foot)

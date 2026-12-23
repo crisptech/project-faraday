@@ -46,7 +46,7 @@ class TrashPage(Page):
             return
         rows = self.ctx.service.trash()
         days = self.ctx.settings.trash_days
-        self.subtitle.setText(f"Deleted items are kept for {plural(days, 'day')}, then removed for good with your next change."
+        self.subtitle.setText(f"Deleted items are kept for {plural(days, 'day')}, then removed for good the next time you change something in this vault."
                               if days else "Deleted items stay here until you remove them.")
         self.empty_btn.setVisible(bool(rows))
         clear_layout(self.rows)
@@ -80,7 +80,7 @@ class TrashPage(Page):
         line.addWidget(label(days_left(row.deleted, days), "small"))
         line.addSpacing(8)
         line.addWidget(button("Restore", "", "rotate-ccw", lambda: self._restore(row.entry_id)))
-        line.addWidget(icon_button("x", f"Delete {row.title} for good", lambda: self._delete(row)))
+        line.addWidget(icon_button("trash-2", f"Delete {row.title} for good", lambda: self._delete(row)))
         return holder
 
     def _failed(self, exc):

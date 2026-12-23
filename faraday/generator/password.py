@@ -170,11 +170,9 @@ def estimate_entropy(password: str) -> float:
     return min(bits, COMMON_BITS) if is_common(password) else bits
 
 
+WEAK_BITS = 50  # below this a password counts as weak, everywhere in the app
+STRENGTHS = (("Weak", 0), ("Fair", WEAK_BITS), ("Strong", 60), ("Very strong", 80))  # (name, from this many bits)
+
+
 def strength_label(bits: float) -> str:
-    if bits < 40:
-        return "Weak"
-    if bits < 60:
-        return "Fair"
-    if bits < 80:
-        return "Strong"
-    return "Very strong"
+    return [name for name, low in STRENGTHS if bits >= low][-1]

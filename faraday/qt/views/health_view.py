@@ -1,4 +1,4 @@
-"""Vault health: every finding from faraday.health, each one step from the fix."""
+"""Vault health: every finding from faraday.health, each fixed without leaving the page."""
 
 from typing import List
 
@@ -6,9 +6,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from ..context import Page, page_layout
-from ..design.components import Avatar, Clickable, ElidedLabel, page_header
+from ..design.components import Avatar, Clickable, ElidedLabel, FlowLayout, page_header
 from ..formats import plural, relative
-from ..widgets.common import Card, IconLabel, alive, button, clear_layout, divider, label
+from ..widgets.common import Card, EmptyState, IconLabel, alive, button, clear_layout, divider, label
+from .entries_view import edit_entry
 
 SHOWN = 6  # findings listed per group before "Show all"
 
@@ -59,27 +60,33 @@ class HealthPage(Page):
         fix, consider = report.problem_count, len(report.of("no_2fa"))
         counts = (f"{plural(fix, 'item')} to fix" if fix else "Nothing to fix") + \
                  (f", {consider} to consider" if consider else "")
-        self.subtitle.setText(f"{counts}. Checked on this PC, nothing is looked up online.")
+        checked = report.passwords or report.cards
+        self.subtitle.setText(f"{counts}. Checked on this PC, nothing is looked up online." if checked else "")
         clear_layout(self.groups)
+        if not checked:
+            self.groups.addWidget(EmptyState(
+                "heart-pulse", "Nothing to check yet",
+                "Add a login or a card and Faraday checks it for weak, reused and old passwords, all offline."))
         for kind in GROUPS:
             found = [(f, rows[f.entry_id]) for f in report.of(kind) if f.entry_id in rows]
             if found:
                 found.sort(key=lambda pair: pair[1].title.lower())
                 self.groups.addWidget(self._group(kind, found))
-        good = QHBoxLayout()
-        good.setSpacing(24)
+        good = FlowLayout(spacing=16)
         backups = svc.backups()
         for ok, text in ((report.passwords and not report.of("weak"), "No weak passwords"),
                          (report.passwords and not report.of("reused"), "No reused passwords"),
+                         (report.passwords and not report.of("old"), "No old passwords"),
                          (report.cards and not (report.of("expired") or report.of("expiring")), "No cards expiring soon"),
                          (backups, f"Newest snapshot {relative(backups[0].created)}" if backups else "")):
             if ok:
-                line = QHBoxLayout()
+                fact = QWidget()
+                line = QHBoxLayout(fact)
+                line.setContentsMargins(0, 0, 8, 0)
                 line.setSpacing(8)
                 line.addWidget(IconLabel("circle-check", 16, "success"))
                 line.addWidget(label(text, "muted"))
-                good.addLayout(line)
-        good.addStretch(1)
+                good.addWidget(fact)
         self.groups.addLayout(good)
 
     def _group(self, kind: str, found: List[tuple]) -> Card:
@@ -90,7 +97,7 @@ class HealthPage(Page):
         head.setSpacing(12)
         head.addWidget(IconLabel(icon_name, 18, role))
         head.addWidget(label(title, "strong"))
-        head.addWidget(label(why, "muted"), 1)
+        head.addWidget(label(why, "muted", wrap=True), 1)
         head.addWidget(label(str(len(found)), "muted"))
         card.layout_.addLayout(head)
         shown = found if kind in self._expanded else found[:SHOWN]
@@ -120,7 +127,5 @@ class HealthPage(Page):
         self.on_show()
 
     def _fix(self, row, field: str):
-        self.ctx.navigate(row.type_id, row.entry_id)
-        shell = self.ctx.window.shell if self.ctx.window else None
-        if shell is not None:
-            shell.current_page().edit_selected(field)
+        """Open the item's editor right here, so the next finding is one click away."""
+        edit_entry(self.ctx, self, row.entry_id, focus=field)

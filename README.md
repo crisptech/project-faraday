@@ -337,18 +337,19 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 
 - **Lock screen**: pick a recent vault (or browse for one), enter the master password, or create a new vault.
   Key derivation runs in the background, so the window never freezes.
-- **Home**: favourites, recent changes and a short health summary.
+- **Home**: favourites, recent changes and a short health summary. Until you set or decline an action PIN, the offer is here.
 - **Sidebar**: Home, Favourites, All items, the item types you use, your tags, Trash, Tools and Settings.
 - **Items**: a list you can filter and sort, and a detail pane for every type. Every field has a copy button;
   secrets stay masked until you reveal them and mask themselves again after a short delay.
-- **Editing**: forms with inline validation, tags and your own custom fields. Logins can hold a two-factor secret
+- **Editing**: forms with inline validation, tags and your own custom fields. Closing with unsaved changes asks
+  first. Logins can hold a two-factor secret
   (base32 or an `otpauth://` link) and show the live code with a countdown.
 - **Trash**: deleted items stay for 30 days (configurable) and can be restored. **Password history** on a login
   shows its last 10 passwords.
 - **Documents**: files are encrypted into the vault and can be exported again (integrity-checked).
-- **Search palette (Ctrl+K)**: jump to any item or command, or copy a secret or two-factor code from there.
+- **Search palette (Ctrl+K)**: jump to any item or command, or copy a secret, two-factor code or username from there.
 - **Quick access (Windows)**: Alt+Shift+Space opens a small search window over any app. Enter copies the password,
-  Ctrl+Enter the username, Shift+Enter the two-factor code. It only copies and never types into other windows.
+  Ctrl+Enter the two-factor code, Alt+Enter the username. It only copies and never types into other windows.
   Faraday has to be running; Settings has an option to keep it running when the window is closed.
 - **Windows Hello**: turn it on per vault in Settings, Security. The master password is still asked for every
   14 days. See [SECURITY.md](SECURITY.md#windows-hello) for what it stores.
@@ -376,7 +377,9 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 | Ctrl+N | New item of the current type |
 | F2 | Edit the selected item |
 | Delete | Move the selected item to the trash (when the list has focus) |
-| Ctrl+Shift+C | Copy the selected item's main secret |
+| Ctrl+C | Copy the selected item's main secret (when the list has focus) |
+| Ctrl+Shift+C | Copy the selected item's main secret, from anywhere in the window |
+| Shift+Enter, Ctrl+Enter, Alt+Enter | In search and quick access: copy the main secret, two-factor code or username |
 | Ctrl+F | Filter the current list |
 | Ctrl+G | Password generator |
 | Ctrl+, | Settings |

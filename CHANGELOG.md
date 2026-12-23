@@ -2,7 +2,7 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
-## Version 4.0.0 - December 22, 2026
+## Version 4.0.0 - December 23, 2026
 
 A new look, a faster way to reach your passwords, and the everyday features 3.0 was missing. Vaults keep the same format (version 1), so 3.0.0 vaults open as they are.
 
@@ -10,12 +10,13 @@ A new look, a faster way to reach your passwords, and the everyday features 3.0 
 - Two new flagship themes, Copper dark and Copper light, with a new icon and the IBM Plex typeface. All 13 earlier themes are still there and work with the new layout.
 - One window with its own title bar: vault switcher, search, generator and lock are always in reach. Windows Snap Layouts, resizing and maximising work as usual.
 - A shorter sidebar: Home, Favourites, All items, the item types you use, your tags, Trash, Tools and Settings.
-- Home replaces Overview: favourites, recent changes and a short health summary.
+- Home replaces Overview: favourites, recent changes and a short health summary. The offer to set an action PIN waits there instead of popping up after the first unlock.
 - Lists show a coloured tile, star and badges (2FA, weak, reused) for each item, with copy buttons under the mouse, and sort by name, last change or date added.
-- The search palette (Ctrl+K) matches, and Ctrl+Enter copies a two-factor code from it.
+- The search palette (Ctrl+K) matches. Shift+Enter still copies the main secret; Ctrl+Enter now copies the two-factor code and Alt+Enter the username.
+- Every page fits the smallest window (900 px wide) at every text size: the item list narrows, item details stack, cards and theme previews wrap, and long addresses and passwords break instead of running off the side.
 
 ### Quick access (Windows)
-- Press Alt+Shift+Space in any app to search your vault. Enter copies the password, Ctrl+Enter the username, Shift+Enter the two-factor code. It only copies; it never types into other windows. Change the shortcut or turn it off in Settings.
+- Press Alt+Shift+Space in any app to search your vault. Enter copies the password, Ctrl+Enter the two-factor code, Alt+Enter the username, the same keys as in the search palette. It only copies; it never types into other windows. Change the shortcut or turn it off in Settings.
 - New setting: keep Faraday running in the notification area when the window is closed. The vault still locks.
 
 ### Organise
@@ -23,6 +24,15 @@ A new look, a faster way to reach your passwords, and the everyday features 3.0 
 - Two-factor codes on logins, next to the password. Separate two-factor items still work.
 - Trash: deleted items stay for 30 days (configurable) and can be restored.
 - Password history: the last 10 passwords of a login, with dates.
+
+### Easier to use
+- Ctrl+C in a list copies the item's password or other main secret, with the same PIN check as the copy button.
+- Closing an editor with unsaved changes asks before dropping them, and a failed save scrolls to the first problem.
+- "Save anyway" covers only the warnings you were shown. Change a field and it is checked again.
+- After you delete an item, the next one is selected. A filter that finds nothing says so and offers to clear it.
+- "Change" and "Add code" in Vault health open the editor right there, so you stay on the list of things to fix. Reused passwords name the item they are shared with.
+- Keyboard focus is visible on every control, every control has a name for screen readers, and input outlines meet 3:1 contrast in every theme.
+- Password strength uses the same words everywhere: under 50 bits is Weak, in the generator, item details, health and threat model.
 
 ### Security
 - Unlock with Windows Hello (off by default, set per vault). The master password is asked for again every 14 days (configurable), after 3 failed checks, and when the vault's key changes. SECURITY.md explains what it stores.
@@ -38,9 +48,11 @@ A new look, a faster way to reach your passwords, and the everyday features 3.0 
 - `Faraday-<version>-Setup.exe` installs for your user without admin rights and upgrades 3.0.0 in place. There is also a portable zip that keeps its settings next to the exe. Both include `faraday-cli.exe`. They replace `install.ps1` and `uninstall.ps1`.
 
 ### Speed
-Measured against 3.0.0 on the same PC with a 1,000 item vault (13 alternating runs, median change): start 5% faster (1,401 to 1,315 ms), unlock to usable window 20% faster (257 to 195 ms), opening a list 15% faster (43 to 35 ms). Filtering takes 8.5 ms instead of 7.9 ms, and memory use is 6 MB higher (148 MB in total).
+Measured against 3.0.0 on the same PC with a 1,000 item vault (13 alternating runs, median, drawn off screen, minimal key derivation): unlock to usable window 34% faster (213 to 140 ms), opening a list 11% faster (51 to 45 ms). Starting takes the same time (670 and 679 ms). Showing the next item takes 17.3 ms instead of 16.3 ms, filtering 6.9 ms instead of 6.5 ms, and memory use is 3.5 MB higher (85 MB).
 
 ### Fixed
+- Faraday no longer crashes while closing after you copied a username or other text that is not secret.
+- Closed editors and password prompts are removed from memory. They used to stay, with whatever was typed into them, until Faraday was closed.
 - Editing an item no longer removes spaces at the start or end of its password.
 - Changing an unrelated setting no longer redraws the whole app (about 190 ms each time).
 - Starting Faraday a second time brings the open window forward without loading everything first.

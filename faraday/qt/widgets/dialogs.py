@@ -28,6 +28,7 @@ class FaradayDialog(QDialog):
         self.setModal(True)
         self.setMinimumWidth(width)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.finished.connect(self.deleteLater)  # or the main window keeps it, with every secret typed into it
         outer = QVBoxLayout(self)
         outer.setContentsMargins(22, 20, 22, 18)
         outer.setSpacing(14)
@@ -97,6 +98,7 @@ class PinDialog(FaradayDialog):
         self.edit.setEchoMode(QLineEdit.Password)
         self.edit.setMaxLength(16)
         self.edit.setPlaceholderText("PIN")
+        self.edit.setAccessibleName("PIN")
         self.edit.setAlignment(Qt.AlignCenter)
         self.edit.setProperty("mono", "true")
         self.body.addWidget(self.edit)
@@ -186,6 +188,7 @@ class SetPinDialog(FaradayDialog):
         for edit, ph in ((self.first, "New PIN (4 or more digits)"), (self.second, "Repeat PIN")):
             edit.setEchoMode(QLineEdit.Password)
             edit.setPlaceholderText(ph)
+            edit.setAccessibleName(ph)
             edit.setMaxLength(16)
             edit.setProperty("mono", "true")
             self.body.addWidget(edit)

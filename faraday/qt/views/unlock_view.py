@@ -23,7 +23,7 @@ from ..widgets.title_bar import Mark
 LOCK_REASONS = {
     "auto_timeout": "Locked after a period of inactivity.",
     "session_lock": "Locked because Windows was locked or went to sleep.",
-    "minimized": "Locked when the window was minimized.",
+    "minimized": "Locked when the window was minimised.",
     "restored_backup": "Backup restored. Unlock to continue.",
     "closed": "",
     "manual": "",
@@ -151,7 +151,7 @@ class UnlockView(QWidget):
         self.heading.setText(f"{vault_title(path)} is locked" if path else "Welcome to Faraday")
         self.heading.setToolTip(path or "")
         if not path:
-            self.reason.setText("Your passwords, cards and documents in one encrypted file that never leaves this PC.")
+            self.reason.setText("Your passwords, cards and documents, encrypted on this PC. Nothing is sent anywhere.")
         for w in (self.caption, self.password, self.unlock_btn, self.switch):
             w.setVisible(bool(path))
         for w in (self.create_btn, self.open_btn):
@@ -260,18 +260,21 @@ class CreateVaultDialog(FaradayDialog):
         self.body.addWidget(label("File", "overline"))
         row = QHBoxLayout()
         self.path_edit = QLineEdit(str(default_vaults_dir(create=False) / "My vault.vault"))
+        self.path_edit.setAccessibleName("Vault file")
         row.addWidget(self.path_edit, 1)
         row.addWidget(button("Browse", "ghost", "folder-open", self._browse))
         self.body.addLayout(row)
 
         self.body.addWidget(label("Master password", "overline"))
         self.pw1 = SecretLineEdit("Master password", meter=True, caps_hint=True)
-        self.pw2 = SecretLineEdit("Repeat master password")
+        self.pw2 = SecretLineEdit("Master password again")
         self.body.addWidget(self.pw1)
+        self.body.addWidget(label("Repeat master password", "overline"))
         self.body.addWidget(self.pw2)
 
         self.body.addWidget(label("Key strength", "overline"))
         self.level = QComboBox()
+        self.level.setAccessibleName("Key strength")
         for key, (name, desc) in KDF_LEVELS.items():
             self.level.addItem(f"{name}: {desc}", key)
         self.body.addWidget(self.level)

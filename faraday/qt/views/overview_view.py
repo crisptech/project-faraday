@@ -3,15 +3,19 @@
 from datetime import datetime
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QBoxLayout, QDialog, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+from ... import pin
 from ...models.schema import REGISTRY
 from .. import theme
-from ..context import Page, page_layout
+from ..context import PAGE_MARGINS, Page, page_layout
 from ..design.components import Avatar, Clickable, ElidedLabel, page_header
+from ..design.tokens import PAGE
 from ..formats import plural, relative
 from ..services import actions
+from ..services.workers import run_async
 from ..widgets.common import Card, EmptyState, IconLabel, alive, button, clear_layout, divider, label
+from ..widgets.dialogs import SetPinDialog, message
 from .new_item import new_item_menu
 
 RECENT_COUNT = 6
@@ -20,7 +24,7 @@ FAVOURITE_MAX = 8
 
 # kind: (wording for one, wording for more, icon, colour role)
 HEALTH_LINES = {
-    "weak": ("weak password", "weak passwords", "triangle-alert", "warning"),
+    "weak": ("weak password", "weak passwords", "circle-alert", "danger"),
     "reused": ("item with a reused password", "items share a password", "triangle-alert", "warning"),
     "expired": ("expired card", "expired cards", "triangle-alert", "danger"),
     "expiring": ("card expires soon", "cards expire soon", "clock", "warning"),
@@ -41,7 +45,7 @@ class OverviewPage(Page):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(28)
 
-        new = button("New item", "primary", "plus")
+        self.new = new = button("New item", "primary", "plus")
         new.clicked.connect(lambda: new_item_menu(ctx, new))
         head, self.subtitle = page_header(
             "Home", "", button("Generate", "", "wand-sparkles", lambda: ctx.navigate("generator")), new)
@@ -64,6 +68,8 @@ class OverviewPage(Page):
         inner = QVBoxLayout(self.filled)
         inner.setContentsMargins(0, 0, 0, 0)
         inner.setSpacing(28)
+        self.pin_offer = self._build_pin_offer()
+        inner.addWidget(self.pin_offer)
         favourites = QVBoxLayout()
         favourites.setSpacing(theme.SPACE["md"])
         fav_head = QHBoxLayout()
@@ -74,15 +80,14 @@ class OverviewPage(Page):
         favourites.addLayout(fav_head)
         self.grid = QGridLayout()
         self.grid.setSpacing(theme.SPACE["md"])
-        for c in range(FAVOURITE_COLUMNS):
-            self.grid.setColumnStretch(c, 1)
+        self.tiles, self.columns = [], 0
         favourites.addLayout(self.grid)
         self.no_favourites = label("Star the items you use most and they wait for you here, one click from copying.",
                                    "muted", wrap=True)
         favourites.addWidget(self.no_favourites)
         inner.addLayout(favourites)
 
-        lower = QHBoxLayout()
+        self.lower = lower = QBoxLayout(QBoxLayout.LeftToRight)
         lower.setSpacing(36)
         recent = QVBoxLayout()
         recent.setSpacing(6)
@@ -92,8 +97,7 @@ class OverviewPage(Page):
         recent.addLayout(self.recent_rows)
         recent.addStretch(1)
         lower.addLayout(recent, 1)
-        card = Card(margins=18, spacing=12)
-        card.setFixedWidth(290)
+        self.health_card = card = Card(margins=18, spacing=12)
         card.layout_.addWidget(label("Vault health", "heading"))
         self.health_rows = QVBoxLayout()
         self.health_rows.setSpacing(10)
@@ -109,6 +113,57 @@ class OverviewPage(Page):
         page_layout(self, content, 1000)
         ctx.service.entriesChanged.connect(self._entries_changed)
 
+    def _build_pin_offer(self) -> Card:
+        """Offered once, here, where it interrupts nothing."""
+        card = Card("soft", margins=14, spacing=0)
+        row = QHBoxLayout()
+        row.setSpacing(theme.SPACE["md"])
+        row.addWidget(IconLabel("lock", 18, "accent_text"))
+        row.addWidget(label("Add a short PIN and nobody at your unlocked PC can copy a password in one click.", wrap=True), 1)
+        row.addWidget(button("Not now", "ghost", on_click=self._decline_pin))
+        row.addWidget(button("Set a PIN", on_click=self._set_pin))
+        card.layout_.addLayout(row)
+        return card
+
+    def _decline_pin(self):
+        pin.mark_offer_shown()
+        self.pin_offer.hide()
+
+    def _set_pin(self):
+        dialog = SetPinDialog(self.window())
+        if dialog.exec() != QDialog.Accepted or not dialog.pin:
+            return
+        code, dialog.pin = dialog.pin, None
+
+        def saved(_=None):
+            self.ctx.toast("PIN set. Change it any time in Settings")
+            if alive(self):
+                self._decline_pin()
+        run_async(lambda: pin.set_pin(code), saved,
+                  lambda e: message(self.ctx.window, "Could not save the PIN", str(e), "error"))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange()
+
+    def _arrange(self):
+        """Fewer favourites side by side, and health under the recent items, when there is less room."""
+        width = min(PAGE, self.width() - PAGE_MARGINS[0] - PAGE_MARGINS[2] - 10)  # 10 for a scroll bar
+        narrow = width < theme.font_px(640)
+        self.lower.setDirection(QBoxLayout.TopToBottom if narrow else QBoxLayout.LeftToRight)
+        self.health_card.setMinimumWidth(0 if narrow else theme.font_px(290))
+        self.health_card.setMaximumWidth(16777215 if narrow else theme.font_px(290))
+        gap = theme.SPACE["md"]
+        need = max((t.minimumSizeHint().width() for t in self.tiles), default=1)
+        columns = max(1, min(FAVOURITE_COLUMNS, (width + gap) // (need + gap)))
+        if columns == self.columns and self.grid.count() == len(self.tiles):
+            return
+        self.columns = columns
+        for i, tile in enumerate(self.tiles):
+            self.grid.addWidget(tile, i // columns, i % columns)  # moves a tile that is already in the grid
+        for c in range(FAVOURITE_COLUMNS):
+            self.grid.setColumnStretch(c, 1 if c < columns else 0)
+
     def _entries_changed(self):
         if alive(self) and self.isVisible():
             self.on_show()
@@ -123,8 +178,11 @@ class OverviewPage(Page):
         backups = svc.backups()
         snapshot = f" Last snapshot {relative(backups[0].created)}." if backups else ""
         self.subtitle.setText(f"{plural(len(rows), 'item')}.{snapshot}" if rows else "")
+        self.subtitle.setVisible(bool(rows))
         self.empty.setVisible(not rows)
         self.filled.setVisible(bool(rows))
+        self.new.setVisible(bool(rows))  # an empty vault has its own, in the middle of the page
+        self.pin_offer.setVisible(not pin.offer_shown() and not pin.pin_enabled())
         self._fill_favourites([r for r in rows if r.favorite])
         self._fill_recent([r for r in rows if not r.opaque])
         self._fill_health(bool(backups))
@@ -133,8 +191,11 @@ class OverviewPage(Page):
         clear_layout(self.grid)
         self.no_favourites.setVisible(not rows)
         self.all_favourites.setVisible(len(rows) > FAVOURITE_MAX)
-        for i, row in enumerate(rows[:FAVOURITE_MAX]):
-            self.grid.addWidget(self._tile(row), i // FAVOURITE_COLUMNS, i % FAVOURITE_COLUMNS)
+        self.tiles = [self._tile(row) for row in rows[:FAVOURITE_MAX]]
+        for tile in self.tiles:
+            for b in tile.findChildren(QPushButton):
+                b.ensurePolished()  # so its real width is known before it is first shown
+        self._arrange()
 
     def _tile(self, row) -> QWidget:
         spec = REGISTRY[row.type_id]
@@ -183,7 +244,7 @@ class OverviewPage(Page):
                 self.recent_rows.addWidget(divider())
             spec = REGISTRY[r.type_id]
             row = Clickable(f"{spec.label}: {r.title}")
-            row.setFixedHeight(52)
+            row.setFixedHeight(theme.list_row() - 4)
             line = QHBoxLayout(row)
             line.setContentsMargins(6, 0, 6, 0)
             line.setSpacing(12)

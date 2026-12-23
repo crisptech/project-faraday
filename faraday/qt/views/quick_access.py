@@ -16,20 +16,18 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QListView, QProgressBar, QVBoxLayout, QWidget,
 )
 
-from ...models.schema import REGISTRY
 from .. import theme
 from ..design import motion
 from ..design.components import keycap
-from ..design.tokens import LIST_ROW
 from ..services import actions
 from ..services.vault_service import EntrySummary
-from ..widgets.common import SecretLineEdit, alive, button, clear_layout, label
+from ..widgets.common import SecretLineEdit, alive, button, label
 from ..widgets.title_bar import Mark
-from .command_palette import rank
+from .command_palette import copy_for, copy_hints, hint_area, rank, show_hints
 from .entries_view import EntryDelegate, EntryListModel
 from .unlock_view import describe_open_error, vault_title
 
-WIDTH, SHOWN = 580, 7
+WIDTH, SHOWN = 620, 7
 
 
 def suggestions(rows: List[EntrySummary]) -> List[EntrySummary]:
@@ -50,7 +48,7 @@ class QuickAccess(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSizeConstraint(QLayout.SetFixedSize)  # always exactly as tall as its content
         frame = QFrame()
-        frame.setFixedWidth(WIDTH)
+        self.frame = frame
         frame.setObjectName("QuickAccess")
         outer.addWidget(frame)
         col = QVBoxLayout(frame)
@@ -113,13 +111,11 @@ class QuickAccess(QWidget):
         inner.addWidget(self.list)
         self.nothing = label("", "muted")
         self.nothing.setAlignment(Qt.AlignCenter)
-        self.nothing.setMinimumHeight(LIST_ROW)
+        self.nothing.setTextFormat(Qt.PlainText)
         inner.addWidget(self.nothing)
         self._rule(inner)
-        self.hints = QHBoxLayout()
-        self.hints.setContentsMargins(10, 8, 10, 2)
-        self.hints.setSpacing(7)
-        inner.addLayout(self.hints)
+        self.hints = hint_area()
+        inner.addWidget(self.hints)
         col.addWidget(self.list_box)
 
         self.notice = Notice()
@@ -146,7 +142,10 @@ class QuickAccess(QWidget):
         self._show_state()
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
-        self.move(area.center().x() - WIDTH // 2, area.top() + area.height() // 5)
+        wide = max(WIDTH, theme.font_px(WIDTH))
+        self.frame.setFixedWidth(wide)
+        self.nothing.setMinimumHeight(theme.list_row())
+        self.move(area.center().x() - wide // 2, area.top() + area.height() // 5)
         motion.fade_in_window(self)
         self.show()
         self.raise_()
@@ -260,7 +259,7 @@ class QuickAccess(QWidget):
         self.list.setVisible(bool(found))
         self.nothing.setVisible(not found)
         self.nothing.setText(f"Nothing matches \"{query}\"" if query else "This vault is empty")
-        self.list.setFixedHeight(LIST_ROW * len(found))
+        self.list.setFixedHeight(theme.list_row() * len(found))
         if found:
             self.list.setCurrentIndex(self.model.index(0))
         self._hints()
@@ -271,23 +270,10 @@ class QuickAccess(QWidget):
 
     def _hints(self):
         """Say what each key copies from the highlighted item."""
-        clear_layout(self.hints)
         row = self._row()
-        spec = REGISTRY.get(row.type_id) if row else None
-        if spec:
-            main = spec.primary_secret or spec.primary_copy
-            code_first = spec.type_id == "two_factor" and row.has_totp
-            shown = [("Enter", "2FA code" if code_first else spec.field(main).label if main else "")]
-            if spec.primary_copy and spec.primary_copy != main:
-                shown.append(("Ctrl Enter", spec.field(spec.primary_copy).label))
-            if row.has_totp and not code_first:
-                shown.append(("Shift Enter", "2FA code"))
-            for key, text in shown:
-                if text:
-                    self.hints.addWidget(keycap(key))
-                    self.hints.addWidget(label(text, "small"))
-                    self.hints.addSpacing(12)
-        self.hints.addStretch(1)
+        pairs = [("Enter" if key == "Shift Enter" else key, text)  # Enter alone does the same here
+                 for key, text in (copy_hints(row) if row else ())]
+        show_hints(self.hints, pairs, max(WIDTH, theme.font_px(WIDTH)))
 
     def eventFilter(self, obj, event):
         if event.type() == QEvent.KeyPress and self.isVisible():
@@ -302,8 +288,8 @@ class QuickAccess(QWidget):
                     self.list.setCurrentIndex(self.model.index((self.list.currentIndex().row() + step) % count))
                 return True
             if obj is self.edit and key in (Qt.Key_Return, Qt.Key_Enter):
-                self._copy(actions.copy_username if mods & Qt.ControlModifier else
-                           actions.copy_code if mods & Qt.ShiftModifier else actions.copy_primary)
+                self._copy({"code": actions.copy_code, "username": actions.copy_username}.get(
+                    copy_for(mods), actions.copy_primary))
                 return True
         return super().eventFilter(obj, event)
 

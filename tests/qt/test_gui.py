@@ -63,8 +63,10 @@ def test_editor_add_and_edit_keeps_identity(gui, qtbot):
     assert len(ctx.service.summaries()) == 1
 
 
-def test_editor_blocks_invalid_and_warns(gui, qtbot):
+def test_editor_blocks_invalid_and_warns(gui, qtbot, monkeypatch):
+    import faraday.qt.views.entries_view as entries_view
     from faraday.qt.views.entries_view import EntryEditor
+    monkeypatch.setattr(entries_view, "confirm", lambda *a, **k: True)  # yes, discard what was typed
     ctx, window = gui
     editor = EntryEditor(window, ctx, REGISTRY["card"])
     editor.inputs["cardholder_name"].setText("A")

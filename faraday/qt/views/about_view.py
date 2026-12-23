@@ -14,7 +14,7 @@ GITHUB_URL = "https://github.com/crisptech/project-faraday"
 DISCORD_URL = "https://discord.gg/dRMRGCG9Fk"
 
 DESCRIPTION = (
-    "Project Faraday is an offline password vault. Your vault is a single file encrypted with "
+    "Project Faraday is an offline password vault. Your vault is a file on this PC, with documents in a folder beside it, all encrypted with "
     "AES-256-GCM, using a key derived from your master password with Argon2id. There is no account, "
     "no cloud and no telemetry: nothing leaves this PC unless you copy it somewhere yourself."
 )
@@ -48,8 +48,8 @@ class AboutPage(Page):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["xl"])
 
-        head, _ = page_header(
-            "About", "Version, links and credits.", back=("Settings", lambda: ctx.navigate("settings")))
+        head, subtitle = page_header("About", back=("Settings", lambda: ctx.navigate("settings")))
+        subtitle.hide()
         col.addLayout(head)
 
         # Identity card
@@ -100,7 +100,7 @@ class AboutPage(Page):
         licence_head = QHBoxLayout()
         licence_head.setSpacing(10)
         licence_head.addWidget(IconLabel("file-lock", 20, "accent_text"))
-        licence_head.addWidget(label("License", "heading"))
+        licence_head.addWidget(label("Licence", "heading"))
         licence_head.addStretch(1)
         licence.layout_.addLayout(licence_head)
         licence.layout_.addWidget(label(

@@ -5,12 +5,12 @@ app-wide. ``on_show`` re-reads the settings without saving anything.
 """
 
 import sys
-from typing import Callable, Iterable, Tuple
+from typing import Iterable, Tuple
 
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
-    QAbstractButton, QButtonGroup, QCheckBox, QComboBox, QDialog, QGridLayout, QHBoxLayout,
+    QAbstractButton, QButtonGroup, QCheckBox, QComboBox, QDialog, QHBoxLayout,
     QKeySequenceEdit, QPushButton, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
@@ -18,7 +18,7 @@ from ... import pin as pin_store
 from ... import quick_unlock, themes
 from .. import theme
 from ..context import Page, page_layout
-from ..design.components import page_header
+from ..design.components import FlowLayout, Swatch, page_header
 from ..services import hotkey
 from ..services.guard import CRITICAL
 from ..services.workers import run_async
@@ -34,11 +34,11 @@ TRASH = ((7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"), (0, "
 REVEAL = ((10, "10 seconds"), (20, "20 seconds"), (30, "30 seconds"), (60, "1 minute"))
 PIN_GRACE = ((0, "Ask every time"), (30, "30 seconds"), (60, "1 minute"), (300, "5 minutes"))
 BEHAVIOUR = (
-    ("minimize_to_tray", "Minimize to the system tray",
-     "Keep Faraday running in the notification area when minimized."),
+    ("minimize_to_tray", "Minimise to the system tray",
+     "Keep Faraday running in the notification area when minimised."),
     ("close_to_tray", "Keep running when the window is closed",
      "Closing the window locks the vault and leaves Faraday in the notification area."),
-    ("lock_on_minimize", "Lock when minimized", ""),
+    ("lock_on_minimize", "Lock when minimised", ""),
     ("lock_on_session_lock", "Lock when Windows locks or sleeps", ""),
     ("hide_from_capture", "Hide Faraday from screenshots and screen sharing",
      "Covers every Faraday window. Other apps cannot see your vault, and neither can your own screenshots."),
@@ -95,7 +95,7 @@ class ThemeTile(QAbstractButton):
         current = theme.current()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(2, 2, self.W - 4, self.H - 4)
+        rect = QRectF(5, 5, self.W - 10, self.H - 8)
         if self.theme_id == themes.SYSTEM:  # half light, half dark
             painter.save()
             painter.setClipRect(QRectF(0, 0, self.W / 2, self.H))
@@ -115,7 +115,11 @@ class ThemeTile(QAbstractButton):
         font.setWeight(QFont.DemiBold if self.isChecked() else QFont.Normal)
         painter.setFont(font)
         painter.setPen(QColor(current.text if self.isChecked() else current.text_muted))
-        painter.drawText(QRectF(0, self.H, self.W, 22), Qt.AlignCenter, themes.theme_name(self.theme_id))
+        painter.drawText(QRectF(0, self.H, self.W, 22), Qt.AlignCenter,
+                         painter.fontMetrics().elidedText(themes.theme_name(self.theme_id), Qt.ElideRight, self.W - 8))
+        if self.hasFocus():
+            painter.setPen(QPen(QColor(current.text), 1.5))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75), 12, 12)
         painter.end()
 
     def enterEvent(self, event):
@@ -157,6 +161,10 @@ def _row(title: str, description: str, control) -> QWidget:
         text.addWidget(label(description, "small", wrap=True))
     row.addLayout(text, 1)
     if isinstance(control, QWidget):
+        if not control.accessibleName():
+            control.setAccessibleName(title)
+        if description:
+            control.setAccessibleDescription(description)
         row.addWidget(control, 0, Qt.AlignVCenter)
     else:
         row.addLayout(control)
@@ -168,8 +176,7 @@ def _section(icon_name: str, title: str, subtitle: str = "") -> Card:
     head = QHBoxLayout()
     head.setSpacing(10)
     head.addWidget(IconLabel(icon_name, 20, "accent_text"))
-    head.addWidget(label(title, "heading"))
-    head.addStretch(1)
+    head.addWidget(label(title, "heading", wrap=True), 1)
     card.layout_.addLayout(head)
     if subtitle:
         card.layout_.addWidget(label(subtitle, "small", wrap=True))
@@ -327,40 +334,31 @@ class SettingsPage(Page):
         lay = card.layout_
 
         lay.addWidget(label("Theme"))
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(10)
+        grid = FlowLayout(spacing=8)
         self.theme_group = QButtonGroup(self)
         self.theme_tiles = {}
-        for i, theme_id in enumerate(themes.THEME_IDS):
+        for theme_id in themes.THEME_IDS:
             tile = ThemeTile(theme_id)
             tile.clicked.connect(lambda _c=False, t=theme_id: self._pick_theme(t))
             self.theme_group.addButton(tile)
             self.theme_tiles[theme_id] = tile
-            grid.addWidget(tile, i // 5, i % 5)
-        grid.setColumnStretch(5, 1)
+            grid.addWidget(tile)
         lay.addLayout(grid)
         lay.addWidget(divider())
 
-        swatches = QHBoxLayout()
-        swatches.setSpacing(6)
+        swatches = FlowLayout(spacing=2)
         self.accent_group = QButtonGroup(self)
         self.accent_buttons = {}
         self.theme_accent = QPushButton("Theme")
         self.theme_accent.setCheckable(True)
         self.theme_accent.setCursor(Qt.PointingHandCursor)
         self.theme_accent.setToolTip("Use the theme's own accent colour")
+        self.theme_accent.setAccessibleName("Use the theme's own accent colour")
         self.theme_accent.clicked.connect(lambda: self._set("accent", ""))
         self.accent_group.addButton(self.theme_accent)
         swatches.addWidget(self.theme_accent)
         for name, hex_color in theme.ACCENTS:
-            b = QPushButton()
-            b.setProperty("variant", "swatch")
-            b.setCheckable(True)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip(name)
-            b.setAccessibleName(f"Accent colour {name}")
-            b.setStyleSheet(f"background: {hex_color};")
+            b = Swatch(name, hex_color)
             b.clicked.connect(lambda _c=False, h=hex_color: self._set("accent", h))
             self.accent_group.addButton(b)
             self.accent_buttons[hex_color.upper()] = b
@@ -369,13 +367,13 @@ class SettingsPage(Page):
         accent_row.setSpacing(10)
         accent_row.addWidget(label("Accent colour"))
         accent_row.addLayout(swatches)
-        swatches.addStretch(1)
         lay.addLayout(accent_row)
         lay.addWidget(divider())
 
         size = QHBoxLayout()
         size.setSpacing(theme.SPACE["md"])
         self.font_slider = QSlider(Qt.Horizontal)
+        self.font_slider.setAccessibleName("Text size")
         self.font_slider.setRange(8, 14)  # tenths: 80% .. 140%
         self.font_slider.setPageStep(1)
         self.font_slider.setTracking(False)  # apply once on release, not on every step

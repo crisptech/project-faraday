@@ -12,6 +12,7 @@ from typing import Callable, Optional
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from ..settings import AppSettings, save_settings
+from .design.tokens import PAGE
 from .services.clipboard import ClipboardService
 from .services.guard import Guard
 from .services.vault_service import VaultService
@@ -72,19 +73,33 @@ class Page(QWidget):
 
 
 def scroll_page(widget: QWidget, max_width: int = 940) -> QScrollArea:
-    """Wrap page content in a scroll area with a centred, width-capped column."""
+    """Wrap page content in a scroll area. Every page starts at the left edge of the same centred column."""
     area = QScrollArea()
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.NoFrame)
     holder = QWidget()
     row = QHBoxLayout(holder)
-    row.setContentsMargins(36, 28, 36, 32)
-    row.addStretch(1)
+    row.setContentsMargins(*PAGE_MARGINS)
     widget.setMaximumWidth(max_width)
-    row.addWidget(widget, 100)
-    row.addStretch(1)
+    column = QWidget()
+    inner = QHBoxLayout(column)
+    inner.setContentsMargins(0, 0, 0, 0)
+    inner.addWidget(widget, 1)
+    inner.addStretch(0)
+    centre(row, column)
     area.setWidget(holder)
     return area
+
+
+PAGE_MARGINS = (36, 28, 36, 32)
+
+
+def centre(row: QHBoxLayout, column: QWidget) -> None:
+    """Put ``column`` in the middle of ``row``, as wide as a page can be."""
+    column.setMaximumWidth(PAGE)
+    row.addStretch(0)
+    row.addWidget(column, 1)
+    row.addStretch(0)
 
 
 def page_layout(page: QWidget, content: QWidget, max_width: int = 940) -> None:

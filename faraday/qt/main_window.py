@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QApplication, QDialog, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
-from .. import pin
 from . import icons, theme
 from .context import AppContext
 from .services import actions, capture, win_frame
@@ -22,7 +21,6 @@ from .services.idle import IdleMonitor
 from .views.command_palette import Command, CommandPalette
 from .views.unlock_view import UnlockView, vault_title
 from .widgets.common import Toast, alive
-from .widgets.dialogs import SetPinDialog, confirm
 from .widgets.title_bar import TitleBar
 
 WM_WTSSESSION_CHANGE = 0x02B1
@@ -120,7 +118,6 @@ class MainWindow(QMainWindow):
         self._update_tray()
         self.title_bar.set_vault(self._vault_title())
         self.setWindowTitle(f"Faraday - {self.ctx.service.vault_name()}")
-        QTimer.singleShot(400, self._offer_pin)
         if not self.hotkey_ok and hotkey_available() and not self._told_hotkey:
             self._told_hotkey = True
             QTimer.singleShot(600, lambda: self.toast.show_message(
@@ -157,19 +154,6 @@ class MainWindow(QMainWindow):
         from .. import recent
         paths = recent.load_recent()
         return paths[0] if paths else None
-
-    def _offer_pin(self):
-        if not self.ctx.service.is_unlocked or not self.isVisible() or pin.offer_shown():
-            return
-        pin.mark_offer_shown()
-        if confirm(self, "Add an action PIN?",
-                   "A short PIN can guard revealing, copying, editing and deleting, so someone at your "
-                   "unlocked PC cannot grab secrets in one click. You can change this later in Settings.",
-                   "Set a PIN", cancel_text="Not now"):
-            dlg = SetPinDialog(self)
-            if dlg.exec() == QDialog.Accepted and dlg.pin:
-                pin.set_pin(dlg.pin)
-                self.toast.show_message("PIN set")
 
     # ---------------------------------------------------------------- navigation
 
@@ -213,7 +197,8 @@ class MainWindow(QMainWindow):
             commands.append(Command(f"#{tag}", "layers", lambda t=tag: self.navigate(f"tag:{t}")))
         CommandPalette(self, self.ctx, commands, lambda t, e: self.navigate(t if t != "_opaque" else "all", e),
                        lambda e: actions.copy_primary(self.ctx, self, e),
-                       lambda e: actions.copy_code(self.ctx, self, e)).exec()
+                       lambda e: actions.copy_code(self.ctx, self, e),
+                       lambda e: actions.copy_username(self.ctx, self, e)).exec()
 
     def toggle_quick_access(self):
         if self._modal_open():

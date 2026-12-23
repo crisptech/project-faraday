@@ -120,8 +120,8 @@ class TitleBar(QFrame):
         right.addSpacing(8)
         self.max_button = None
         if win_frame.supported():
-            self.max_button = WindowButton("square", "Maximize", self.toggle_maximized)
-            for b in (WindowButton("minus", "Minimize", window.showMinimized), self.max_button,
+            self.max_button = WindowButton("square", "Maximise", self.toggle_maximized)
+            for b in (WindowButton("minus", "Minimise", window.showMinimized), self.max_button,
                       WindowButton("x", "Close", window.close, closes=True)):
                 right.addWidget(b, 0, Qt.AlignTop)
         else:
@@ -168,8 +168,8 @@ class TitleBar(QFrame):
         if self.max_button is not None:
             zoomed = self._window.isMaximized()
             self.max_button.icon_name = "restore" if zoomed else "square"
-            self.max_button.setAccessibleName("Restore" if zoomed else "Maximize")
-            self.max_button.setToolTip("Restore" if zoomed else "Maximize")
+            self.max_button.setAccessibleName("Restore" if zoomed else "Maximise")
+            self.max_button.setToolTip("Restore" if zoomed else "Maximise")
             self.max_button.update()
 
     def set_max_hover(self, hot: bool):

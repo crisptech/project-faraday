@@ -53,15 +53,15 @@ def test_enter_copies_the_password_and_closes(quick, qtbot):
 def test_other_keys_copy_the_username_and_code(quick, qtbot):
     ctx, window, popup = quick
     qtbot.keyClicks(popup.edit, "github")
-    qtbot.keyClick(popup.edit, Qt.Key_Return, Qt.ControlModifier)
+    qtbot.keyClick(popup.edit, Qt.Key_Return, Qt.AltModifier)
     assert _clip() == "github-user"
     popup.summon()
     qtbot.keyClicks(popup.edit, "github")
-    qtbot.keyClick(popup.edit, Qt.Key_Return, Qt.ShiftModifier)
+    qtbot.keyClick(popup.edit, Qt.Key_Return, Qt.ControlModifier)
     assert _clip() == totp.code(totp.parse(SEED))
     popup.summon()
     qtbot.keyClicks(popup.edit, "bank")
-    qtbot.keyClick(popup.edit, Qt.Key_Return, Qt.ShiftModifier)
+    qtbot.keyClick(popup.edit, Qt.Key_Return, Qt.ControlModifier)
     assert popup.isVisible()  # no code to copy, so it stays open and copies nothing
     assert _clip() == totp.code(totp.parse(SEED))
 

@@ -14,10 +14,10 @@ from typing import Dict, Iterable, List, Optional, Set
 from urllib.parse import urlparse
 
 from .generator.common import is_common
-from .generator.password import estimate_entropy
+from .generator.password import WEAK_BITS, estimate_entropy
 from .models.entry import BaseEntry
+from .models.schema import entry_title
 
-WEAK_BITS = 50          # below this a password counts as weak
 OLD_DAYS = 365          # a password unchanged for longer than this counts as old
 EXPIRY_WARN_DAYS = 60   # cards expiring within this many days are flagged
 
@@ -120,9 +120,9 @@ def check(entries: Iterable[BaseEntry], now: Optional[datetime] = None) -> Repor
                 add("old", entry, f"Not changed for over {years} year{'s' if years != 1 else ''}")
     for group in same.values():
         if len(group) > 1:
-            others = len(group) - 1
+            rest = f" and {len(group) - 2} other{'s' if len(group) > 3 else ''}" if len(group) > 2 else ""
             for entry in group:
-                add("reused", entry, f"Same password as {others} other item{'s' if others != 1 else ''}")
+                add("reused", entry, f"Same password as {entry_title(group[1] if entry is group[0] else group[0])}{rest}")
 
     for card in entries:
         if card.get_entry_type() != "card":

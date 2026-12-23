@@ -41,6 +41,9 @@ A new look, a faster way to reach your passwords, and the everyday features 3.0 
 
 ### Command line
 - `faraday add <type>` and `faraday edit` work with every item type, and there are new commands `rm`, `restore-item`, `totp` and `health`. `list`, `get`, `totp` and `health` can print JSON. `--password-stdin` is for scripts.
+- `faraday add --type TYPE --field name=value` adds an item of any type with the same flags for every type, next to `faraday add <type>`. Secrets are never taken as arguments: they are asked for at hidden prompts, or read as UTF-8 from standard input with `--secret-from-stdin`, and lines left over are refused. `--type document --file PATH` encrypts a file. The README lists the field names and the order secrets are read in. Contributed by [@dongheun89](https://github.com/dongheun89) in [#6](https://github.com/crisptech/project-faraday/pull/6).
+- A wrong type, field or file is refused before the master password is asked for.
+- `faraday get` and `faraday list` cover the fields of every item type, not only crypto and logins, and `get` indents the later lines of a long value under its label. Contributed by [@dongheun89](https://github.com/dongheun89) in [#5](https://github.com/crisptech/project-faraday/pull/5).
 - Changed: `faraday get` hides secrets. Use `--show` to print them or `--field password` for one value. `faraday list` prints one line per item.
 - The command line now follows the trash and backup settings of the app.
 

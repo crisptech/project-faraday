@@ -273,9 +273,18 @@ def cmd_restore(args):
     return _with_vault(args, _restore, password=password)
 
 
-def _item_command(func, read_only):
-    """Turn an item command into one that opens the vault first."""
-    return lambda args: _with_vault(args, lambda manager, _path: func(manager, args), read_only=read_only)
+def _item_command(func, read_only, check=None):
+    """Turn an item command into one that opens the vault first. ``check(args)`` runs before the
+    master password is asked for, so a typo costs no unlock."""
+    def command(args):
+        try:
+            if check:
+                check(args)
+        except cli_items.CliError as e:
+            print(e)
+            return 1
+        return _with_vault(args, lambda manager, _path: func(manager, args), read_only=read_only)
+    return command
 
 
 def main():

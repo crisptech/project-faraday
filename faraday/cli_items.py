@@ -6,6 +6,10 @@ Secrets are never taken from arguments, which end up in shell history. They
 are asked for, or read from standard input with ``--password-stdin``: the
 master password on the first line, then one line per secret in the order the
 item type lists them (the text of a secure note is everything that is left).
+
+``add`` has two forms: ``add TYPE`` with a flag for each field, and
+``add --type TYPE --field NAME=VALUE``, which asks for every secret of the type
+and can read them alone from standard input with ``--secret-from-stdin``.
 """
 
 import argparse
@@ -17,12 +21,15 @@ from typing import Any, Dict, List, Optional
 
 from . import health, totp
 from .generator.password import PasswordGenerator
+from .models import schema
 from .models.entry import BaseEntry
 from .models.schema import (
-    CHOICE, REGISTRY, SECRET_MULTILINE, FieldSpec, TypeSpec, entry_subtitle, entry_title, is_secret, spec_for, to_text,
+    CHOICE, LINES, REGISTRY, SECRET_MULTILINE, TYPE_IDS, FieldSpec, TypeSpec, entry_subtitle, entry_title, is_secret,
+    spec_for, to_text,
 )
 
 HIDDEN = "(hidden)"
+SEVERAL_LINES = (SECRET_MULTILINE, LINES)  # a secure note's content, a type's backup codes
 
 
 class CliError(Exception):
@@ -47,6 +54,11 @@ class Stdin:
     def rest(cls) -> str:
         return cls._text(sys.stdin.buffer.read()).rstrip("\r\n")
 
+    @classmethod
+    def rest_lines(cls) -> List[str]:
+        lines = cls._text(sys.stdin.buffer.read()).replace("\r\n", "\n").split("\n")
+        return lines[:-1] if lines[-1] == "" else lines  # the newline that ends the last line
+
     @staticmethod
     def _text(raw: bytes) -> str:
         try:
@@ -58,7 +70,7 @@ class Stdin:
 def _ask(f: FieldSpec, generate: bool) -> str:
     if generate and f.generator:
         return PasswordGenerator(length=20).generate()
-    if f.kind == SECRET_MULTILINE or f.kind == "lines":
+    if f.kind in SEVERAL_LINES:
         if Stdin.active:
             return Stdin.rest()
         print(f"{f.label}: type the text, then a line with only a full stop.", file=sys.stderr)
@@ -87,6 +99,8 @@ def find(manager, wanted: str) -> BaseEntry:
                or [e for e in entries if len(text) >= 4 and e.entry_id.lower().startswith(text)]
                or [e for e in entries if entry_title(e).lower() == text])
     if not matches:
+        if any(e.entry_id.lower() == text for e in _all(manager)):
+            raise CliError("This version cannot show or change an item it does not understand. It is kept as it is.")
         raise CliError(f"Entry not found: {wanted}")
     if len(matches) > 1:
         raise CliError(f"More than one item matches {wanted}. Use the id:\n" + "\n".join(
@@ -115,9 +129,134 @@ def _keys(spec: TypeSpec) -> str:
     return ", ".join(f.key for f in spec.visible_fields)
 
 
+# ------------------------------------------------------------------ add --type TYPE --field NAME=VALUE
+
+def check_add(args) -> None:
+    """Refuse a wrong type, field or file of ``add`` before the master password is asked for."""
+    by_field = args.type is not None or args.field or args.source or args.secret_from_stdin
+    if args.type_id:
+        if by_field:
+            raise CliError(f"Use either 'add {args.type_id}' or 'add --type {args.type_id}', not both")
+        if args.type_id == "document":
+            _check_file(args.file)
+        return
+    if args.type is None:
+        raise CliError(f"Say what to add: 'add TYPE' or 'add --type TYPE'. The types are: {', '.join(TYPE_IDS)}")
+    spec = REGISTRY.get(args.type)
+    if spec is None:
+        raise CliError(f"No entry type called '{args.type}'. The types are: {', '.join(TYPE_IDS)}")
+    args.values = _field_values(spec, args.field)
+    if spec.type_id == "document":
+        if not args.source:
+            raise CliError(f"{spec.label} entries need --file PATH: the file is encrypted into the vault.")
+        _check_file(args.source)
+    elif args.source:
+        raise CliError(f"--file is only for documents; {spec.plural.lower()} are made from fields.")
+
+
+def _check_file(path: str) -> None:
+    if not os.path.isfile(path):
+        raise CliError(f"No such file: {path}")
+    size = os.path.getsize(path)
+    if size > schema.MAX_DOCUMENT_BYTES:
+        raise CliError(f"That file is {size:,} bytes; the largest document this vault holds is "
+                       f"{schema.MAX_DOCUMENT_BYTES:,}.")
+
+
+def _field_values(spec: TypeSpec, pairs) -> Dict[str, Any]:
+    """The NAME=VALUE arguments, refusing names the type does not have, secrets, and a name given twice."""
+    values: Dict[str, Any] = {}
+    for pair in pairs or ():
+        key, equals, value = pair.partition("=")
+        key = key.strip()
+        if not equals or not key:
+            raise CliError(f"--field takes name=value, not '{pair}'")
+        try:
+            f = spec.field(key)
+        except KeyError:
+            names = ", ".join(f.key for f in spec.editable_fields if not is_secret(spec.type_id, f))
+            raise CliError(f"{spec.label} has no field called '{key}'. Its fields are: {names}") from None
+        if not f.editable:
+            raise CliError(f"'{key}' is filled in by the vault and can't be set")
+        if is_secret(spec.type_id, f):
+            raise CliError(f"'{key}' is a secret: it is asked for at the prompt, or sent with "
+                           f"--secret-from-stdin, and never put on the command line")
+        if key in values:
+            raise CliError(f"--field {key} is given twice")
+        _check_choice(f, value)
+        values[key] = value
+    return values
+
+
+def _check_choice(f: FieldSpec, value: str) -> None:
+    if f.choices and value and value not in f.choices:
+        raise CliError(f"{f.label} must be one of: {', '.join(f.choices)}")
+
+
+def _add_by_fields(manager, args) -> int:
+    spec, values = REGISTRY[args.type], args.values
+    if spec.type_id == "document":
+        entry = manager.add_document(args.source, category=values.get("category") or "General",
+                                     site_note=values.get("site_note", ""))
+    else:
+        _ask_secrets(spec, values, args.secret_from_stdin)
+        try:
+            entry = spec.build(values)
+        except ValueError as problem:
+            raise CliError(str(problem)) from None
+        _warn(spec, values)
+        manager.add_entry(entry)
+    print(f"{spec.label} added to vault '{os.path.basename(manager.vault_path)}': {entry.entry_id}")
+    return 0
+
+
+def _ask_secrets(spec: TypeSpec, values: Dict[str, Any], from_stdin: bool) -> None:
+    """Fill every secret field in the type's order, at hidden prompts or from standard input."""
+    fields = [f for f in spec.editable_fields if is_secret(spec.type_id, f)]
+    if any(f.kind in SEVERAL_LINES for f in fields[:-1]):
+        raise RuntimeError(f"{spec.type_id}: a secret with several lines must be the type's last secret")
+    if not fields:
+        return
+    if from_stdin and not Stdin.active and sys.stdin.isatty():
+        # typed at a terminal, the secret would show as it is typed
+        print("Standard input is a terminal, so the secrets are asked for at hidden prompts.", file=sys.stderr)
+        from_stdin = False
+    if from_stdin or Stdin.active:
+        _read_secrets(spec, fields, values, Stdin.rest_lines())
+        return
+    for f in fields:
+        if f.kind in SEVERAL_LINES:
+            prompt = f"{f.label} (one line at a time, an empty line to finish): "
+            values[f.key] = "\n".join(iter(lambda: getpass.getpass(prompt), ""))
+        else:
+            values[f.key] = getpass.getpass(f"{f.label}: ")
+
+
+def _read_secrets(spec: TypeSpec, fields: List[FieldSpec], values: Dict[str, Any], lines: List[str]) -> None:
+    """One line for each one-line secret; one with several lines takes the rest. Input may end before an
+    optional secret, but never before a required one, and lines left over are refused, not dropped."""
+    order = ", then ".join(
+        f"{f.label} ({'the rest of the input' if f.kind in SEVERAL_LINES else 'one line'})" for f in fields)
+    for f in fields:
+        if f.kind in SEVERAL_LINES:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            values[f.key], lines = "\n".join(lines), []
+        elif lines:
+            values[f.key] = lines.pop(0)
+        elif f.required:
+            raise CliError(f"Standard input ended before {f.label}: this command takes {order}; nothing was saved")
+    extra = [line for line in lines if line.strip()]
+    if extra:
+        raise CliError(f"Standard input has {len(extra)} more line(s) than {spec.label} has secrets for "
+                       f"({order}); nothing was saved")
+
+
 # ------------------------------------------------------------------ commands
 
 def cmd_add(manager, args) -> int:
+    if not args.type_id:
+        return _add_by_fields(manager, args)
     spec = REGISTRY[args.type_id]
     if spec.type_id == "document":
         entry = manager.add_document(args.file, category=args.category or "General", site_note=args.site_note or "")
@@ -154,8 +293,7 @@ def cmd_edit(manager, args) -> int:
         f = _editable(spec, fields, key)
         if is_secret(spec.type_id, f):
             raise CliError(f"{f.label} is a secret, so it is not taken from the command line. Use --ask {key}")
-        if f.choices and value and value not in f.choices:
-            raise CliError(f"{f.label} must be one of: {', '.join(f.choices)}")
+        _check_choice(f, value)
         values[key] = value
         changed.add(key)
     ask = {_editable(spec, fields, key).key for key in args.ask or []}
@@ -244,10 +382,13 @@ def cmd_get(manager, args) -> int:
                       "fields": {f.key: None if f.key in hidden else values[f.key] for f in spec.visible_fields}})
     print(f"ID: {entry.entry_id}\nType: {spec.label}")
     for f in spec.visible_fields:
-        if values[f.key]:
-            print(f"{f.label}: {HIDDEN if f.key in hidden else values[f.key]}")
+        if values[f.key].strip():
+            text = values[f.key]
+            if f.display and not is_secret(spec.type_id, f):  # a document's size
+                text = f.display(getattr(entry, f.key)) or text
+            print(f"{f.label}: {HIDDEN if f.key in hidden else _indented(text)}")
     for c in custom:
-        print(f"{c.get('label') or 'Custom field'}: {HIDDEN if c['value'] is None else c['value']}")
+        print(f"{c.get('label') or 'Custom field'}: {HIDDEN if c['value'] is None else _indented(c['value'])}")
     if entry.tags:
         print(f"Tags: {', '.join(entry.tags)}")
     if entry.favorite:
@@ -258,6 +399,11 @@ def cmd_get(manager, args) -> int:
     if hidden or any(c["value"] is None for c in custom):
         print("\nSecrets are hidden. Use --show to print them, or --field NAME for one value.", file=sys.stderr)
     return 0
+
+
+def _indented(text: str) -> str:
+    """Later lines go under the label, so a line of a note or address can't pass for a field."""
+    return "\n  ".join(str(text).splitlines())
 
 
 def _write_document(manager, entry: BaseEntry, dest: str) -> int:
@@ -326,9 +472,9 @@ def cmd_health(manager, args) -> int:
 
 def register(subparsers, run) -> None:
     """Add the item commands. ``run(func, read_only)`` wraps ``func(manager, args)`` with opening the vault."""
-    def command(name, func, help_text, read_only=False, **kwargs):
+    def command(name, func, help_text, read_only=False, check=None, **kwargs):
         p = subparsers.add_parser(name, help=help_text, description=help_text, **kwargs)
-        p.set_defaults(func=run(func, read_only))
+        p.set_defaults(func=run(func, read_only, check))
         stdin_flag(p)
         return p
 
@@ -340,8 +486,20 @@ def register(subparsers, run) -> None:
 
     item = {"metavar": "ITEM", "help": "Id, the start of an id, or the exact name of the item"}
 
-    add = command("add", cmd_add, "Add an item of any type; secrets are asked for")
-    types = add.add_subparsers(dest="type_id", required=True, metavar="TYPE")
+    add = command("add", cmd_add, "Add an item of any type; secrets are asked for", check=check_add,
+                  usage="%(prog)s TYPE [options]\n       %(prog)s --type TYPE [--field NAME=VALUE ...] "
+                        "[--secret-from-stdin] [--file PATH]")
+    by_field = add.add_argument_group("add --type", "The same for every type, which suits scripts. "
+                                      "It asks for all of the type's secrets.")
+    by_field.add_argument("--type", metavar="TYPE", help="Entry type: " + ", ".join(TYPE_IDS))
+    by_field.add_argument("--field", action="append", metavar="NAME=VALUE",
+                          help="A field value; repeat for each one (secrets are asked for instead)")
+    by_field.add_argument("--secret-from-stdin", action="store_true",
+                          help="Read the secrets, but not the master password, from standard input as UTF-8, in the "
+                          "type's order: one line each (an empty line leaves an optional one empty), and a note's "
+                          "content or backup codes take the rest of the input")
+    by_field.add_argument("--file", dest="source", metavar="PATH", help="The file to encrypt, for --type document")
+    types = add.add_subparsers(dest="type_id", metavar="TYPE", prog=add.prog)
     for spec in REGISTRY.values():
         p = types.add_parser(spec.type_id, help=spec.description, description=spec.description)
         stdin_flag(p)

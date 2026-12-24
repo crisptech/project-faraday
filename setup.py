@@ -13,9 +13,9 @@ if os.path.exists("README.md"):
 
 setup(
     name="project-faraday",
-    version="4.1.0",
-    author="Project Faraday Contributors",
-    description="An offline-first password vault for storing credentials and cryptocurrency addresses",
+    version="4.1.1",
+    author="Crisp Tech",
+    description="An offline password vault for Windows, Linux and macOS, with a desktop app and a command line",
     long_description=long_description if long_description else "An offline-first password vault",
     long_description_content_type="text/markdown" if long_description else None,
     url="https://github.com/crisptech/project-faraday",
@@ -42,9 +42,9 @@ setup(
     ],
     python_requires=">=3.10",
     install_requires=[
-        "argon2-cffi>=23,<25",
-        "cryptography>=41,<43",
-        "cbor2>=5.4,<6.0",
+        "argon2-cffi>=23,<26",
+        "cryptography>=49,<52",
+        "cbor2>=5.9,<7",
         "PySide6>=6.8,<7",
         'winrt-Windows.Security.Credentials>=4!10.0.28000,<4!11; sys_platform == "win32" and python_version >= "3.11"',
     ],

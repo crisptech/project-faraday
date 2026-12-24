@@ -15,7 +15,7 @@ from cryptography.hazmat.backends import default_backend
 
 from .atomic import atomic_write_bytes
 from .errors import VaultLockedError
-from .security import secure_delete_file
+from .security import private_folder, secure_delete_file
 
 NONCE_LENGTH = 12  # 96 bits for AES-GCM
 _REFERENCE = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -60,7 +60,8 @@ class AttachmentStorage:
         """
         self.attachments_dir = attachments_dir
         self.master_key = master_key
-        os.makedirs(attachments_dir, exist_ok=True)
+        if not os.path.isdir(attachments_dir):
+            private_folder(attachments_dir)
     
     def path(self, file_uuid: str) -> str:
         return os.path.join(self.attachments_dir, f"{file_uuid}.enc")

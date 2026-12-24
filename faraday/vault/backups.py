@@ -4,7 +4,7 @@ Rolling encrypted backups of a vault file.
 Before every save the manager hands the bytes currently on disk to
 ``BackupStore.snapshot_bytes``; they land in ``{vault}.backups/`` as
 ``{stem}.{UTC timestamp}.vault``. Snapshots are the same encrypted bytes as
-the vault, so they need no extra protection. Retention keeps the newest
+the vault, in a folder only the owner may open. Retention keeps the newest
 ``keep_recent`` snapshots plus the newest snapshot of each of the last
 ``keep_daily`` days.
 
@@ -23,6 +23,7 @@ from typing import List, Optional
 
 from .atomic import atomic_write_bytes
 from .fileformat import parse_vault_bytes
+from .security import private_folder
 
 _STAMP = "%Y%m%dT%H%M%S%fZ"
 
@@ -53,7 +54,7 @@ class BackupStore:
 
     def snapshot_bytes(self, data: bytes, now: Optional[datetime] = None) -> str:
         """Store ``data`` as a new snapshot and prune old ones. Returns the snapshot path."""
-        os.makedirs(self.directory, exist_ok=True)
+        private_folder(self.directory)
         now = now or datetime.now(timezone.utc)
         path = os.path.join(self.directory, f"{self._stem}.{now.strftime(_STAMP)}.vault")
         n = 1
@@ -157,7 +158,7 @@ class BackupStore:
         staging = final + ".partial"
         if os.path.exists(staging):
             shutil.rmtree(staging)
-        os.makedirs(staging)
+        private_folder(staging)
         try:
             vault_name = os.path.basename(self.vault_path)
             if vault_bytes is None:

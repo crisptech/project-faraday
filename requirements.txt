@@ -2,11 +2,11 @@
 # Pinned major versions for PyInstaller stability
 
 # Cryptography
-argon2-cffi>=23,<25
-cryptography>=41,<43
+argon2-cffi>=23,<26
+cryptography>=49,<52
 
 # Serialization
-cbor2>=5.4,<6.0
+cbor2>=5.9,<7
 
 # Desktop GUI
 PySide6>=6.8,<7

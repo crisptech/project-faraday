@@ -5,7 +5,7 @@ import threading
 from datetime import date
 
 import pytest
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QFileDialog, QLabel
 
 from faraday import breach
 from faraday.models.schema import REGISTRY
@@ -132,3 +132,38 @@ def test_a_wrong_file_is_explained(health_page, qtbot, tmp_path, monkeypatch):
     page.breach_choose.click()
     qtbot.waitUntil(lambda: bool(shown), timeout=5000)
     assert "SHA-1 edition" in shown[0] and page.breach_choose.isEnabled()
+
+
+# ---------------------------------------------------------------- who else can open the files
+
+def test_files_open_to_others_are_shown_and_restricted(gui, qtbot, monkeypatch):
+    from faraday.qt.services import vault_service
+    ctx, window = gui
+    others = [["Users", "Authenticated Users"]]
+    monkeypatch.setattr(vault_service, "exposed_to", lambda path: list(others[0]))
+    monkeypatch.setattr(vault_service, "restrict_vault", lambda path: others.__setitem__(0, []) or [])
+    ctx.navigate("health")
+    page = window.findChild(health_view.HealthPage)
+    qtbot.waitUntil(lambda: page.files.count() == 1, timeout=5000)
+    text = " ".join(w.text() for w in page.files.itemAt(0).widget().findChildren(QLabel))
+    assert "Users, Authenticated Users" in text and "encrypted" in text
+    page.restrict.click()
+    qtbot.waitUntil(lambda: page.files.count() == 0, timeout=5000)
+    page.on_show()
+    qtbot.wait(200)
+    assert page.files.count() == 0
+
+
+def test_a_refusal_is_said_out_loud(gui, qtbot, monkeypatch):
+    from faraday.qt.services import vault_service
+    ctx, window = gui
+    said = []
+    monkeypatch.setattr(vault_service, "exposed_to", lambda path: ["Users"])
+    monkeypatch.setattr(vault_service, "restrict_vault", lambda path: ["Users"])
+    monkeypatch.setattr(health_view, "message", lambda *args: said.append(args[1]))
+    ctx.navigate("health")
+    page = window.findChild(health_view.HealthPage)
+    qtbot.waitUntil(lambda: page.files.count() == 1, timeout=5000)
+    page.restrict.click()
+    qtbot.waitUntil(lambda: bool(said), timeout=5000)
+    assert page.files.count() == 1 and page.restrict.isEnabled()

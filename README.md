@@ -1,7 +1,7 @@
 # Project Faraday
 
 [![tests](https://github.com/crisptech/project-faraday/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/crisptech/project-faraday/actions/workflows/test.yml)
-![version](https://img.shields.io/badge/version-4.1.0-blue)
+![version](https://img.shields.io/badge/version-4.1.1-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
@@ -119,7 +119,7 @@ Crisp Tech is a software company focused on privacy-respecting, security-first t
 - **Automatic Snapshots**: An encrypted copy of the previous version is kept before every save
 - **Crash-Safe Saves**: Atomic writes, file locking between windows and the CLI, and rollback on failure
 - **Strong Cryptography**: Argon2id key derivation with configurable security levels and AES-256-GCM authenticated encryption
-- **Secure File Operations**: Restrictive file permissions and secure deletion capabilities
+- **Private Files**: Vault files, snapshots and documents are closed to other accounts on the PC
 
 ## Security Architecture
 
@@ -128,17 +128,16 @@ Project Faraday implements industry-standard cryptographic primitives:
 - **Argon2id Key Derivation**: Configurable security levels (standard, high, maximum) with memory-hard parameters
 - **AES-256-GCM Encryption**: Authenticated encryption with unique nonces per operation
 - **CBOR Serialization**: Binary format prevents accidental plaintext exposure
-- **Secure File Permissions**: Restrictive access controls (0o600 on Unix, user-only on Windows)
-- **Secure Deletion**: Multi-pass overwrite for temporary files and optional secure vault deletion
+- **File Permissions**: Only you, Windows itself and administrators can open the vault's files (on Linux and macOS, only you)
+- **Overwriting on Deletion**: Temporary files, and vaults you delete with `--secure`, are overwritten first. On an SSD this may leave traces
 
 ### Threat Model
 
 **Protected Against:**
 
 - Physical disk theft and offline attacks
-- Brute-force password attacks (computationally infeasible with standard+ security levels)
-- Unauthorized file access through restrictive permissions
-- Temporary file recovery through secure deletion
+- Fast password guessing: every guess costs time and memory. A short or common master password can still be guessed
+- Other accounts on the same PC opening the vault's files
 
 **Not Protected Against:**
 

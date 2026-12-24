@@ -23,6 +23,7 @@ from ...models.opaque_entry import OpaqueEntry
 from ...models.schema import REGISTRY, entry_subtitle, entry_title, search_parts, spec_for, to_text
 from ...vault.crypto import get_argon2_params
 from ...vault.manager import VaultManager
+from ...vault.security import exposed_to, restrict_vault
 from .workers import VAULT_POOL, run_async
 
 KDF_LEVELS = {
@@ -402,6 +403,16 @@ class VaultService(QObject):
             if on_done:
                 on_done(count)
         self._run(lambda: m.restore_backup(backup_path, password), done, on_error)
+
+    def check_files(self, on_done: Done):
+        """``on_done(names)`` gets everyone else on this PC who may open the vault's files."""
+        path = self.path
+        run_async(lambda: exposed_to(path), on_done, lambda _exc: on_done([]))
+
+    def restrict_files(self, on_done: Done = None, on_error: Fail = None):
+        """Let only the owner open the vault's files. ``on_done(names)`` gets whoever still can."""
+        path = self.path
+        self._run(lambda: restrict_vault(path), on_done, on_error)
 
     def check_snapshot_password(self, backup_path: str, password: bytes, on_done: Done = None, on_error: Fail = None):
         """``on_done(True)`` if ``password`` is the one this snapshot was made with."""

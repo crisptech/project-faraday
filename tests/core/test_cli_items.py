@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from faraday import cli, totp
+from faraday import cli, cli_items, totp
 from faraday.models.schema import REGISTRY
 from faraday.settings import AppSettings, save_settings
 from tests.conftest import PASSWORD
@@ -182,6 +182,14 @@ def test_health(run):
     report = json.loads(run("health", "--json")[0])
     assert report["passwords"] == 2 and {"weak", "reused"} <= {f["kind"] for f in report["findings"]}
     assert "reused" in run("health")[0]
+
+
+def test_health_says_who_else_can_open_the_files(run, monkeypatch):
+    assert json.loads(run("health", "--json")[0])["files_open_to"] == []
+    assert "can also be opened" not in run("health")[0]
+    monkeypatch.setattr(cli_items, "exposed_to", lambda path: ["Users"])
+    assert json.loads(run("health", "--json")[0])["files_open_to"] == ["Users"]
+    assert "can also be opened by: Users" in run("health")[0]
 
 
 def test_json_errors_leave_standard_output_empty(run):

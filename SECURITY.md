@@ -1,15 +1,14 @@
 # Security Documentation
 
-Project Faraday - Copyright (C) 2024 Crisp Tech
+Project Faraday - Copyright (C) 2026 Crisp Tech
 
 ## Threat Model
 
 Project Faraday is designed to protect against:
 
 - **Disk theft**: If someone gains physical or remote access to your vault file, they cannot decrypt it without your master password
-- **Offline brute-force attacks**: Enhanced Argon2id parameters make brute-force attacks computationally infeasible (years to decades on modern hardware)
-- **Temporary file recovery**: Secure deletion prevents recovery of temporary files created during vault operations
-- **Unauthorized file access**: Restrictive file permissions prevent other users from accessing your vault files
+- **Password guessing on a stolen file**: Argon2id makes every guess cost time and memory. How long the vault holds out depends on your master password: a long, unique one is out of reach, a short or common one is not
+- **Other accounts on the same PC**: they cannot open the vault, its snapshots or its documents (see [File Permissions](#file-permissions))
 
 ## What Project Faraday Does NOT Protect Against
 
@@ -57,7 +56,7 @@ Project Faraday **cannot** protect you from:
 Project Faraday supports multiple security levels that balance security and performance:
 
 - **Low**: Faster unlock times, suitable for less sensitive data or older hardware
-- **Standard** (default): Recommended for most users, provides strong protection against brute-force attacks
+- **Standard** (default): Recommended for most users
 - **High**: Enhanced security for sensitive data, slower unlock times
 - **Maximum**: Maximum security, significantly slower unlock times but strongest protection
 
@@ -78,22 +77,22 @@ The application functions completely offline. This reduces attack surface but me
 
 ### File Permissions
 
-Vault files are automatically created with restrictive permissions:
-- **Unix/Linux/macOS**: Mode `0o600` (owner read/write only, no group or other access)
-- **Windows**: Restricted to current user only (when `pywin32` is available)
+The vault, its snapshots and its documents are created closed to other accounts, and closed again on every save:
+- **Windows**: only you, Windows itself (SYSTEM) and administrators can open them. Administrators can open any file on a PC, so shutting them out would only look safer.
+- **Linux and macOS**: files get mode `0600` and folders `0700`, so only you can open them.
 
-The application verifies permissions when unlocking vaults and warns if permissions are too permissive.
+Files written by earlier versions may still be open to others if the folder they are in is. Tools > Vault health and `faraday health` say so, and Vault health has a button that fixes it.
+
+On Windows this covers drives inside the PC. Files on USB drives and network shares keep the access they have, because a rule naming your account on this PC could lock you out on another one. The files are encrypted either way.
 
 ### Secure File Deletion
 
-- **Temporary files**: Automatically securely deleted with multiple overwrite passes
-- **Vault deletion**: Use `faraday delete-vault --secure` to securely delete vault files
-- **Multiple passes**: Secure deletion uses 3 overwrite passes with random data
+Temporary files, and vaults deleted with `faraday delete-vault --secure`, are overwritten 3 times with random data before they are removed. Treat this as a best effort:
+- **Hard disks**: the old contents are normally gone.
+- **SSDs and USB sticks**: they often write to a new place and keep the old one for a while, so traces can remain. Faraday cannot prevent that.
+- Copies made by backup or sync tools are not touched.
 
-**Note**: Secure deletion effectiveness depends on storage medium:
-- **HDD**: Multiple overwrite passes are effective
-- **SSD**: May be less effective due to wear-leveling and TRIM operations
-- **Full-disk encryption**: Recommended for maximum protection
+Full-disk encryption is what protects you here.
 
 ### Data Safety
 
@@ -188,7 +187,7 @@ Items in the trash and earlier passwords stay in the vault, encrypted like every
 6. **Keep your system secure**: Use antivirus, keep your OS updated, and be cautious about what software you install
 7. **Don't share your master password**: Anyone with your master password can decrypt your vault
 8. **Upgrade existing vaults**: Use `faraday upgrade-vault` to upgrade older vaults to enhanced security parameters, and change the master password if someone may know it
-9. **Secure deletion**: Use `--secure` flag when deleting vaults to prevent file recovery
+9. **Deleting a vault**: `--secure` overwrites it first. On an SSD, rely on full-disk encryption instead
 10. **Physical security**: Keep your computer physically secure, especially when the vault is unlocked
 
 ## Security Checklist
@@ -211,9 +210,8 @@ If your hard drive is stolen:
 **With vault locked** (recommended):
 - ✅ Vault file is encrypted with strong Argon2 parameters
 - ✅ Master password required to decrypt
-- ✅ Brute-force attacks are computationally infeasible (years to decades)
-- ✅ Temporary files are securely deleted
-- ✅ File permissions restrict access
+- ✅ With a long, unique master password, guessing it is out of reach
+- ⚠️ File permissions do not help here: whoever has the drive can ignore them
 
 **With vault unlocked** (not recommended):
 - ⚠️ Memory dumps may contain decrypted data
@@ -224,5 +222,7 @@ If your hard drive is stolen:
 
 ## Reporting Security Issues
 
-If you discover a security vulnerability, please report it responsibly. Do not create public issues for security problems.
+Please do not open a public issue for a security problem. Report it privately on GitHub: open the repository's **Security** tab and choose **Report a vulnerability**, or go to https://github.com/crisptech/project-faraday/security/advisories/new. Only the maintainers can see the report.
+
+Say which version you use, what happens, and how to repeat it. Never send a real vault or password.
 

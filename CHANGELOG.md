@@ -2,6 +2,10 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Unreleased
+
+- `faraday --help` and the README now say what each command does. `--vault` explains where a bare name is looked for, `--vaultlist` names the folder it lists, `unlock` says it only checks the password, `delete-vault` says what it asks and what it leaves in place, and the README has a working example of a vault in another folder. Contributed by [@dongheun89](https://github.com/dongheun89) in [#7](https://github.com/crisptech/project-faraday/pull/7).
+
 ## Version 4.1.0 - December 23, 2026
 
 A security release: change your master password, print an emergency sheet, check for leaked passwords offline, and make Faraday's memory harder to read for other programs. Vaults keep the same format (version 1), and 4.0 opens them too.

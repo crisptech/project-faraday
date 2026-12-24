@@ -470,7 +470,7 @@ def test_saving_works_after_the_old_vault_was_put_back(filled, monkeypatch):
     def one_bad_read():
         data = real()
         if wrote and wrote.pop():
-            return data[:-1] + b"?"
+            return data[:-1] + bytes([data[-1] ^ 1])
         return data
     write = vm._write_vault
     with monkeypatch.context() as mp:

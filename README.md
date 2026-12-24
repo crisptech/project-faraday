@@ -1,6 +1,6 @@
 # Project Faraday
 
-![version](https://img.shields.io/badge/version-4.0.1-blue)
+![version](https://img.shields.io/badge/version-4.1.0-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
@@ -22,7 +22,7 @@ Project Faraday is a secure, offline-first credential and digital-asset vault de
 | ![Logins with the detail pane](docs/screenshots/logins.png) | ![Quick access](docs/screenshots/quick-access.png) |
 | **Every item, every field.** Copy any field; secrets stay masked until you reveal them. | **Quick access** opens over any app and copies a password, username or 2FA code. |
 | ![Vault health](docs/screenshots/health.png) | ![Search palette](docs/screenshots/command-palette.png) |
-| **Vault health** finds weak, reused and old passwords, offline. | **Ctrl+K** jumps to any item or command. |
+| **Vault health** finds weak, reused, old and leaked passwords, offline. | **Ctrl+K** jumps to any item or command. |
 | ![Logins in the light theme](docs/screenshots/logins-light.png) | ![Theme gallery](docs/screenshots/themes.png) |
 | **Copper light**, the light flagship theme. | **15 themes**, including all the earlier ones. |
 | ![Password generator](docs/screenshots/generator-light.png) | ![Two-factor codes in the Spiral theme](docs/screenshots/two-factor-spiral.png) |
@@ -100,7 +100,10 @@ Crisp Tech is a software company focused on privacy-respecting, security-first t
 - **Quick Access (Windows)**: A global shortcut opens a small search window over any app and copies what you need
 - **Favourites, Tags and Custom Fields**: On every item type, with search and sorting
 - **Trash and Password History**: Deleted items can be restored for 30 days; logins remember their last 10 passwords
-- **Vault Health**: Offline check for weak, common, reused and old passwords, expiring cards and logins without 2FA
+- **Vault Health**: Offline check for weak, common, reused, old and leaked passwords, expiring cards and logins without 2FA
+- **Change the Master Password**: Encrypts the vault and its documents again, safely even if the PC loses power halfway
+- **Emergency Sheet**: A page to print, so you or someone you trust can open the vault if the PC is gone
+- **Protected Memory (Windows)**: Ordinary programs cannot open Faraday to read its memory
 - **Windows Hello (Optional)**: Unlock with face, fingerprint or Windows PIN; off by default
 - **Action PIN Guard (Optional)**: Add an extra unlock step for sensitive actions
 - **Threat Model Panel**: In-app educational tab with local Argon2 timing and metadata-only analysis
@@ -405,10 +408,14 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 - **Tools**: Generator, Vault health, Backups, Import and export, Access log and Threat model.
 - **Generator**: random passwords (8 to 128 characters) or passphrases (3 to 12 words), also available
   from the lock screen.
-- **Backups**: restore an automatic snapshot, or export a verified full backup including attachments.
+- **Backups**: restore an automatic snapshot, or export a verified full backup including attachments. **Emergency
+  sheet** makes a one-page PDF with where the vault is, how to open it, and empty lines to write the master
+  password on by hand after printing.
+- **Vault health**: weak, reused, old and leaked passwords, and cards about to expire. See
+  [Check for leaked passwords](#check-for-leaked-passwords).
 - **Themes**: 15 themes or Match Windows, picked from a preview gallery in Settings. Any theme can take a custom
   accent colour.
-- **Settings**: auto-lock, clipboard clear and reveal delays, action PIN, Windows Hello, quick access, trash,
+- **Settings**: change the master password, auto-lock, clipboard clear and reveal delays, action PIN, Windows Hello, quick access, trash,
   theme and accent colour, text size, tray behaviour, lock when Windows locks, and hiding Faraday from screen capture.
 - **Import and export**: import from Bitwarden (.json, .csv), KeePass 2 (.xml, .csv), KeePassXC (.csv),
   another Faraday vault or a `.faraday` archive, with a preview and duplicate detection. After importing a
@@ -481,6 +488,40 @@ faraday generate --length 16 --no-symbols
 # Generate password excluding confusing characters
 faraday generate --length 20 --exclude "0O1lI|"
 ```
+
+### Change the Master Password
+
+In the app: Settings, Security, **Master password**. On the command line:
+
+```bash
+faraday change-password
+```
+
+The vault and every document are encrypted again. Until the last step the old password keeps working; after it only
+the new one does. It needs free disk space for a second copy of your documents while it runs.
+
+Earlier automatic snapshots still open with the password they were made with, and restoring one asks for it. If someone may know the old password,
+choose to remove them (`--remove-snapshots`). Full backups and `.faraday` exports you made earlier are not touched, so
+replace or delete those yourself. Windows Hello is turned off for the vault, and you can turn it on again right after.
+
+### Check for Leaked Passwords
+
+Faraday can compare your passwords with the list of leaked ones from [Have I Been Pwned](https://haveibeenpwned.com/Passwords),
+entirely on your PC. It has no network features, so you download the list yourself with the
+[official downloader](https://github.com/HaveIBeenPwned/PwnedPasswordsDownloader), which needs the .NET SDK:
+
+```bash
+haveibeenpwned-downloader pwnedpasswords --single
+```
+
+The result is one text file, `pwnedpasswords.txt`, of about 92 GB (December 2026). Then choose it in Tools, Vault health, or run:
+
+```bash
+faraday health --breach-file pwnedpasswords.txt
+```
+
+It has to be the SHA-1 edition, ordered by hash and complete. Faraday refuses other files and stops if it finds a gap, because
+that could hide a leak.
 
 ## Vault Format
 
@@ -564,7 +605,8 @@ tool). Lock and unlock again to load the current file. Nothing was lost; earlier
 faraday/
 |-- __main__.py          # Entry point (CLI and `gui`)
 |-- cli.py, cli_items.py # Command-line interface
-|-- health.py, quick_unlock.py  # Vault health checks, Windows Hello unlock
+|-- health.py, breach.py, quick_unlock.py  # Vault health and leaked-password checks, Windows Hello unlock
+|-- process_guard.py     # Keeps other programs out of Faraday's memory (Windows)
 |-- paths.py, settings.py, recent.py, pin.py, threat_model.py, access_log.py, totp.py
 |-- generator/           # Password and passphrase generator (+ EFF wordlist)
 |-- models/              # Entry models and schema.py (field specs for every type)

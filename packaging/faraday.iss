@@ -20,6 +20,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Crisp Tech
+; Held by Faraday.exe and faraday-cli.exe. Setup asks to close them, because from 4.1.0 on it cannot do so itself.
 AppMutex=PureTech.Faraday
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany=Crisp Tech
@@ -31,6 +32,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
+; Only works for versions before 4.1.0 (see faraday/process_guard.py).
 CloseApplications=yes
 RestartApplications=no
 SetupIconFile=faraday.ico

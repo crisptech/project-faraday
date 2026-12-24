@@ -13,6 +13,7 @@ from . import cli_items, quick_unlock
 from .settings import load_settings
 from .vault.manager import VaultManager
 from .vault.backups import BackupStore
+from .vault.errors import SnapshotPasswordError
 from .vault.security import secure_delete_file
 from .models.crypto_entry import CryptoEntry
 from .models.credential_entry import CredentialEntry
@@ -217,18 +218,78 @@ def cmd_delete_vault(args):
             return 0
 
 
+def _forget_hello(vault_path) -> None:
+    """The key stored for Windows Hello opens only the old version. A failure here does not undo the change."""
+    try:
+        quick_unlock.forget(vault_path)
+    except OSError:
+        pass  # and it is dropped the next time it is tried
+
+
+def _report_snapshots(manager, result) -> None:
+    if result.snapshots_left is None:
+        print(f"Could not check whether earlier snapshots are left: {manager.backups.directory}")
+    elif result.snapshots_left:
+        print(f"{result.snapshots_left} earlier snapshot(s) still open with the password they were made with: "
+              f"{manager.backups.directory}")
+
+
+def cmd_change_password(args):
+    """Change the master password and encrypt the vault and its documents again."""
+    from .vault.crypto import get_argon2_params
+    try:
+        current = _master_password(args, "Current master password: ")
+        if getattr(args, "password_stdin", False):
+            new = cli_items.Stdin.line("new master password").encode("utf-8")
+        else:
+            new = get_password("New master password: ")
+            if new != get_password("New master password again: "):
+                print("The two new passwords do not match. Nothing was changed.")
+                return 1
+    except cli_items.CliError as e:
+        print(e)
+        return 1
+    if len(new.decode("utf-8")) < 8:
+        print("Use at least 8 characters for the new master password. Nothing was changed.")
+        return 1
+
+    def _change(manager, vault_path):
+        level = args.security_level
+        result = manager.change_password(current, new, get_argon2_params(level) if level else None,
+                                         args.remove_snapshots)
+        _forget_hello(vault_path)
+        print(f"Master password changed. {result.documents} document(s) encrypted again.")
+        if args.remove_snapshots:
+            print(f"{result.snapshots_removed} earlier snapshot(s) removed.")
+        _report_snapshots(manager, result)
+        return 0
+    return _with_vault(args, _change, password=current)
+
+
 def cmd_upgrade_vault(args):
     """Re-encrypt the vault with a fresh salt and the chosen Argon2 parameters."""
     from .vault.crypto import get_argon2_params
-    level = args.security_level or "standard"
+    try:
+        password = _master_password(args)
+    except cli_items.CliError as e:
+        print(e)
+        return 1
 
     def _upgrade(manager, vault_path):
-        manager.rekey(kdf_params=get_argon2_params(level))
-        quick_unlock.forget(vault_path)  # the stored key opens only the old version
+        now = manager.kdf_params
+        if args.security_level:
+            params, level = get_argon2_params(args.security_level), args.security_level
+        else:  # never below what the vault already has
+            params = {k: max(v, now.get(k, 0)) for k, v in get_argon2_params("standard").items()}
+            level = "standard" if params == get_argon2_params("standard") else "unchanged"
+        result = manager.rekey(password, params)
+        _forget_hello(vault_path)
         print(f"Vault upgraded successfully with security level: {level}")
         print(f"The previous version was kept in: {manager.backups.directory}")
+        if result.documents:
+            print(f"{result.documents} document(s) encrypted again.")
         return 0
-    return _with_vault(args, _upgrade)
+    return _with_vault(args, _upgrade, password=password)
 
 
 def cmd_backup(args):
@@ -267,7 +328,11 @@ def cmd_restore(args):
         return 1
 
     def _restore(manager, vault_path):
-        count = manager.restore_backup(chosen.path, password)
+        try:
+            count = manager.restore_backup(chosen.path, password)
+        except SnapshotPasswordError:  # the password was changed after it was taken
+            count = manager.restore_backup(
+                chosen.path, _master_password(args, "Master password that was in use when that snapshot was taken: "))
         print(f"Restored backup from {chosen.created.astimezone():%Y-%m-%d %H:%M:%S} ({count} entries).")
         return 0
     return _with_vault(args, _restore, password=password)
@@ -326,7 +391,11 @@ def main():
     delete_parser.add_argument("--secure", action="store_true", help="Use secure deletion (multiple overwrite passes)")
     upgrade_parser = subparsers.add_parser("upgrade-vault", help="Upgrade vault to use enhanced Argon2 parameters")
     upgrade_parser.set_defaults(func=cmd_upgrade_vault)
-    upgrade_parser.add_argument("--security-level", choices=["low", "standard", "high", "maximum"], help="Security level for upgrade (default: standard)")
+    upgrade_parser.add_argument("--security-level", choices=["low", "standard", "high", "maximum"], help="Security level for upgrade (default: standard, or what the vault has now if that is higher)")
+    change_parser = subparsers.add_parser("change-password", help="Change the master password")
+    change_parser.set_defaults(func=cmd_change_password)
+    change_parser.add_argument("--security-level", choices=["standard", "high", "maximum"], help="Also change how slow the key is to guess (default: as it is now)")
+    change_parser.add_argument("--remove-snapshots", action="store_true", help="Wipe earlier automatic snapshots, which open with the old password. Use it if someone may know that password")
     backup_parser = subparsers.add_parser("backup", help="Copy the vault and attachments into a new verified folder")
     backup_parser.set_defaults(func=cmd_backup)
     backup_parser.add_argument("dest", help="Folder to create the backup in")

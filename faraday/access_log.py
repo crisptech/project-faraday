@@ -158,6 +158,8 @@ def describe(ev: dict) -> str:
         if reason == "restored_backup":
             return "Vault locked after restoring a backup"
         return "Vault locked"
+    if event == "key_changed":
+        return "Master password changed" if reason == "new_password" else "Vault encrypted again with a new key"
     if event == "vault_created":
         return "Vault created"
     if event == "app_launched":

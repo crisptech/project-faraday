@@ -10,7 +10,7 @@ from ..widgets.common import Card, IconLabel, label
 
 TOOLS = (
     ("generator", "wand-sparkles", "Password generator", "Random passwords and easy-to-type passphrases."),
-    ("health", "heart-pulse", "Vault health", "Weak, reused and old passwords, and cards about to expire."),
+    ("health", "heart-pulse", "Vault health", "Weak, reused, old and leaked passwords, and cards about to expire."),
     ("transfer", "arrow-up-down", "Import and export", "Bring passwords in from another manager, or take yours out."),
     ("backups", "archive", "Backups", "Go back to an earlier snapshot, or export a verified copy."),
     ("access_log", "history", "Access log", "When this vault was opened, locked or refused on this PC."),

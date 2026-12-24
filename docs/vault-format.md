@@ -279,6 +279,29 @@ This design allows:
 
 Saves are atomic: a uniquely named temporary file next to the vault is written, flushed to disk and then renamed over the vault.
 
+## Changing the Key (since 4.1.0)
+
+A new master password or key strength gives the vault a new salt and key. Document files are never rewritten in place: each one is encrypted under the new key with a new UUID, `file_reference` is updated, and replacing the vault file switches over. Files of the earlier key are listed next to `entries` in the payload for as long as a snapshot needs them:
+
+```python
+"retired_attachments": [
+    {
+        "salt": bytes,                          # Salt of the earlier key
+        "files": {old_reference: new_reference}
+    }
+]
+```
+
+After a save, once no snapshot in `<vault>.backups/` has that salt, the old files are wiped and the record is dropped. Readers that do not know this key keep it (4.0.0) or drop it (3.0.0); then the old encrypted files simply stay.
+
+If earlier snapshots are to be removed as well, the new payload names their keys until that is done:
+
+```python
+"snapshots_to_remove": [bytes, ...]             # Salts of the keys whose snapshots are to be wiped
+```
+
+Unlocking or saving the vault wipes any snapshot or leftover copy that has one of these salts, then drops the list with the next save.
+
 ## Unknown Fields and Entry Types
 
 Readers must preserve what they do not understand. Fields a reader does not know are kept and written back unchanged, and entries with an unknown `type` (or unreadable fields) are kept as opaque entries and saved back byte-for-byte. This lets older and newer versions share a vault without losing data.

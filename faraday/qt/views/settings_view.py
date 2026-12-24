@@ -24,6 +24,7 @@ from ..services.guard import CRITICAL
 from ..services.workers import run_async
 from ..widgets.common import Card, IconLabel, alive, button, divider, label
 from ..widgets.dialogs import SetPinDialog, message
+from .change_password import ChangePasswordDialog
 
 AUTO_LOCK = ((1, "1 minute"), (2, "2 minutes"), (5, "5 minutes"), (10, "10 minutes"),
              (15, "15 minutes"), (30, "30 minutes"), (60, "1 hour"), (0, "Never"))
@@ -215,6 +216,11 @@ class SettingsPage(Page):
     def _build_security(self) -> Card:
         card = _section("shield-check", "Security")
         lay = card.layout_
+        self.password_button = button("Change", "", "key-round", self._change_password)
+        self.password_button.setAccessibleName("Change master password")
+        lay.addWidget(_row("Master password", "Encrypts the vault and your documents again with a new password.",
+                           self.password_button))
+        lay.addWidget(divider())
         self.auto_lock = _combo(AUTO_LOCK)
         self.auto_lock.currentIndexChanged.connect(self._auto_lock_changed)
         lay.addWidget(_row("Auto-lock", "Lock the vault after this long with no keyboard or mouse input.",
@@ -285,6 +291,13 @@ class SettingsPage(Page):
                                        "So you do not forget it.", self.hello_days)
             lay.addWidget(self.hello_days_row)
         return card
+
+    def _change_password(self):
+        def refresh():
+            if alive(self):
+                self._refresh_hello()
+        ChangePasswordDialog(self, self.ctx, refresh).exec()
+        refresh()
 
     def _refresh_hello(self):
         if sys.platform != "win32" or not self.ctx.service.path:

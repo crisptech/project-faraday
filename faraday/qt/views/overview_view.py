@@ -24,6 +24,7 @@ FAVOURITE_MAX = 8
 
 # kind: (wording for one, wording for more, icon, colour role)
 HEALTH_LINES = {
+    "breached": ("leaked password", "leaked passwords", "siren", "danger"),
     "weak": ("weak password", "weak passwords", "circle-alert", "danger"),
     "reused": ("item with a reused password", "items share a password", "triangle-alert", "warning"),
     "expired": ("expired card", "expired cards", "triangle-alert", "danger"),

@@ -86,7 +86,7 @@ class EntryListModel(QAbstractListModel):
         return -1
 
 
-BADGES = (("weak", "Weak", "danger"), ("reused", "Reused", "warning"), ("expired", "Expired", "danger"),
+BADGES = (("breached", "Leaked", "danger"), ("weak", "Weak", "danger"), ("reused", "Reused", "warning"), ("expired", "Expired", "danger"),
           ("expiring", "Expiring", "warning"))
 
 

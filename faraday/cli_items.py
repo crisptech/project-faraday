@@ -19,7 +19,7 @@ import os
 import sys
 from typing import Any, Dict, List, Optional
 
-from . import health, totp
+from . import breach, health, totp
 from .generator.password import PasswordGenerator
 from .models import schema
 from .models.entry import BaseEntry
@@ -455,7 +455,13 @@ def cmd_totp(manager, args) -> int:
 
 def cmd_health(manager, args) -> int:
     entries = {e.entry_id: e for e in manager.list_entries()}
-    report = health.check(entries.values())
+    leaks = None
+    if args.breach_file:
+        try:
+            leaks = breach.check(args.breach_file, breach.passwords_of(entries.values()))
+        except (OSError, breach.BreachFileError) as e:
+            raise CliError(f"Cannot use {args.breach_file}: {e}")
+    report = health.check(entries.values(), breach=leaks)
     if args.json:
         return _json({"passwords": report.passwords, "cards": report.cards, "findings": [
             {"kind": f.kind, "id": f.entry_id, "title": entry_title(entries[f.entry_id]), "detail": f.detail}
@@ -547,4 +553,6 @@ def register(subparsers, run) -> None:
     code = command("totp", cmd_totp, "Print the current two-factor code of an item", read_only=True)
     code.add_argument("item", **item)
     json_flag(code)
-    json_flag(command("health", cmd_health, "Check for weak, reused, old and expiring items", read_only=True))
+    checks = command("health", cmd_health, "Check for weak, reused, old and expiring items", read_only=True)
+    checks.add_argument("--breach-file", metavar="PATH", help="Also look the passwords up in a downloaded list of leaked passwords (Have I Been Pwned, SHA-1, ordered by hash). Nothing is sent anywhere")
+    json_flag(checks)

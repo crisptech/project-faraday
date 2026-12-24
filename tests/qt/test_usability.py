@@ -506,3 +506,44 @@ def test_sidebar_names_are_not_shortened_at_normal_size(gui, qtbot):
     qtbot.wait(30)
     for item in window.shell.sidebar.items.values():
         assert item.label_text() == item.text()
+
+
+# ---------------------------------------------------------------- dialogs on a small screen
+
+@pytest.mark.parametrize("scale", (1.0, 1.4))
+@pytest.mark.parametrize("name", ("create", "change"))
+def test_long_dialogs_are_not_squashed_on_a_small_screen(gui, qtbot, name, scale):
+    """Qt opens a dialog at no more than two thirds of the screen's height (here 800 pixels), however much it holds."""
+    from faraday.qt.views.change_password import ChangePasswordDialog
+    from faraday.qt.views.unlock_view import CreateVaultDialog
+    ctx, window = gui
+    _login(ctx, qtbot, "Mail")
+    _scale(ctx, scale)
+    dlg = {"create": CreateVaultDialog, "change": ChangePasswordDialog}[name](window, ctx)
+    dlg.show()
+    dlg._fail("Something went wrong, and this explains it at some length so that it takes more than one line.")
+    qtbot.wait(50)
+    for w in dlg.findChildren(QLineEdit) + dlg.findChildren(QLabel) + dlg.findChildren(QComboBox):
+        if w.isVisible() and not isinstance(w.parentWidget(), (QLineEdit, QComboBox)):
+            needed = w.heightForWidth(w.width()) if w.hasHeightForWidth() else w.minimumSizeHint().height()
+            assert w.height() >= needed, (type(w).__name__, w.accessibleName() or w.text()[:40], w.height(), needed)
+    assert dlg.height() <= dlg.screen().availableGeometry().height()
+
+
+@pytest.mark.parametrize("scale", (1.0, 1.4))
+@pytest.mark.parametrize("name", ("password", "pin", "set-pin"))
+def test_a_prompt_makes_room_for_its_error(gui, qtbot, name, scale):
+    from faraday.qt.widgets.dialogs import PasswordPromptDialog, PinDialog, SetPinDialog
+    ctx, window = gui
+    _scale(ctx, scale)
+    text = "Your master password was changed after this snapshot was taken. Enter the one that was in use then."
+    dlg = {"password": lambda: PasswordPromptDialog(window, "This snapshot has an earlier password", text, lambda pw, cb: None),
+           "pin": lambda: PinDialog(window, text, lambda pin: False, lambda: True), "set-pin": lambda: SetPinDialog(window)}[name]()
+    dlg.show()
+    qtbot.wait(50)
+    dlg.error.setText("That password does not open this snapshot, and this line is long enough to wrap at any size.")
+    dlg.error.show()
+    qtbot.wait(50)
+    for w in dlg.findChildren(QLabel):
+        if w.isVisible() and w.hasHeightForWidth() and w.wordWrap():
+            assert w.height() >= w.heightForWidth(w.width()), (w.text()[:40], w.height(), w.heightForWidth(w.width()))

@@ -10,13 +10,14 @@ The only object the Qt GUI uses to touch a vault.
 """
 
 import os
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Dict, FrozenSet, List, Optional, Tuple
 
 from PySide6.QtCore import QObject, Signal
 
-from ... import health, quick_unlock, recent
+from ... import breach, health, quick_unlock, recent
 from ...models.entry import BaseEntry
 from ...models.opaque_entry import OpaqueEntry
 from ...models.schema import REGISTRY, entry_subtitle, entry_title, search_parts, spec_for, to_text
@@ -88,6 +89,8 @@ class VaultService(QObject):
         self._rows: Optional[List[EntrySummary]] = None
         self._report: Optional[health.Report] = None
         self._flags: Dict[str, FrozenSet[str]] = {}
+        self._breach: Optional[breach.Result] = None  # kept until the vault locks, never written down
+        self._breach_stop: Optional[threading.Event] = None
 
     def _forget(self) -> None:
         self._rows = self._report = None
@@ -187,6 +190,20 @@ class VaultService(QObject):
         m = self._manager
         self._run(lambda: quick_unlock.enable(m.vault_path, *m.key_for_quick_unlock()), on_done, on_error)
 
+    def change_password(self, current: bytes, new: bytes, level: Optional[str], remove_snapshots: bool,
+                        on_done: Done = None, on_error: Fail = None):
+        """Change the master password. ``level`` None keeps the key strength. Turns Windows Hello off."""
+        m = self._manager
+
+        def work():
+            result = m.change_password(current, new, get_argon2_params(level) if level else None, remove_snapshots)
+            try:
+                quick_unlock.forget(m.vault_path)  # its copy of the key no longer opens the vault
+            except OSError:
+                pass  # and it is dropped the next time it is tried
+            return result
+        self._run(work, on_done, on_error, changes=True)
+
     def create(self, path: str, password: bytes, level: str = "standard",
                on_done: Done = None, on_error: Fail = None):
         if self.is_unlocked:
@@ -202,6 +219,7 @@ class VaultService(QObject):
     def lock(self, reason: str = "manual") -> None:
         manager, self._manager = self._manager, None
         self._forget()
+        self._forget_breach()
         if manager is not None and not manager.is_locked:
             manager.lock_vault(reason=reason)  # waits for any in-flight save
             self.locked.emit(reason)
@@ -241,9 +259,46 @@ class VaultService(QObject):
         if not self.is_unlocked:
             return health.Report()
         if self._report is None:
-            self._report = health.check(self._manager.list_entries())
+            self._report = health.check(self._manager.list_entries(), breach=self._breach)
             self._flags = {k: frozenset(v) for k, v in self._report.by_entry().items()}
         return self._report
+
+    @property
+    def breach_running(self) -> bool:
+        return self._breach_stop is not None
+
+    def check_breaches(self, path: str, on_done: Done = None, on_error: Fail = None):
+        """Look the vault's passwords up in a downloaded list of leaked passwords. ``on_done(Report)``."""
+        self.cancel_breach_check()
+        passwords, stop = breach.passwords_of(self._manager.list_entries()), threading.Event()
+        self._breach_stop = stop
+
+        def done(result):
+            if stop.is_set() or not self.is_unlocked:
+                return
+            self._breach_stop, self._breach = None, result
+            self._forget()
+            self.entriesChanged.emit()
+            if on_done:
+                on_done(self.health())
+
+        def failed(exc):
+            if stop.is_set():
+                return
+            self._breach_stop = None
+            if on_error:
+                on_error(exc)
+        # Not on VAULT_POOL: a slow disk must not hold up saving.
+        run_async(lambda: breach.check(path, passwords, stop.is_set), done, failed)
+
+    def cancel_breach_check(self) -> None:
+        if self._breach_stop is not None:
+            self._breach_stop.set()
+            self._breach_stop = None
+
+    def _forget_breach(self) -> None:
+        self.cancel_breach_check()
+        self._breach = None
 
     def flags(self, entry_id: str) -> FrozenSet[str]:
         """The kinds of health finding that apply to one item."""
@@ -342,10 +397,16 @@ class VaultService(QObject):
             if self._manager is m:
                 self._manager = None
                 self._forget()
+                self._forget_breach()
                 self.locked.emit("restored_backup")
             if on_done:
                 on_done(count)
         self._run(lambda: m.restore_backup(backup_path, password), done, on_error)
+
+    def check_snapshot_password(self, backup_path: str, password: bytes, on_done: Done = None, on_error: Fail = None):
+        """``on_done(True)`` if ``password`` is the one this snapshot was made with."""
+        m = self._manager
+        run_async(lambda: m is not None and m.snapshot_opens(backup_path, password), on_done, on_error)
 
     def verify_password(self, password: bytes, on_done: Done = None, on_error: Fail = None):
         m = self._manager

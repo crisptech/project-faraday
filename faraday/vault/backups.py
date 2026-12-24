@@ -9,17 +9,20 @@ the vault, so they need no extra protection. Retention keeps the newest
 ``keep_daily`` days.
 
 Snapshots cover the vault file only. Document attachments are never rewritten
-in place, so ``export_full`` is the way to take a complete copy.
+in place, so ``export_full`` is the way to take a complete copy. A snapshot
+opens with the master password that was in use when it was taken.
 """
 
 import hashlib
 import os
+import re
 import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from .atomic import atomic_write_bytes
+from .fileformat import parse_vault_bytes
 
 _STAMP = "%Y%m%dT%H%M%S%fZ"
 
@@ -89,6 +92,32 @@ class BackupStore:
                 continue
             found.append(BackupInfo(path=path, created=created, size=size))
         found.sort(key=lambda b: (b.created, b.path), reverse=True)
+        return found
+
+    @staticmethod
+    def salt_of(path: str) -> bytes:
+        """The key salt of a vault file. Raises OSError, or ValueError if the file is damaged."""
+        with open(path, "rb") as fh:
+            return bytes(parse_vault_bytes(fh.read()).salt)
+
+    def salts(self) -> List[Optional[bytes]]:
+        """The key salt of each snapshot, None where the file is too damaged to tell."""
+        found = []
+        for b in self.list():
+            try:
+                found.append(self.salt_of(b.path))
+            except (OSError, ValueError):
+                found.append(None)
+        return found
+
+    def leftovers(self) -> List[str]:
+        """Unfinished copies of the vault that a crash during a save left behind."""
+        found = []
+        for directory, prefix in ((os.path.dirname(self.vault_path), os.path.basename(self.vault_path)),
+                                  (self.directory, self._stem)):
+            if os.path.isdir(directory):
+                wanted = re.compile(re.escape(prefix) + r"(\.\d{8}T\d+Z(-\d+)?\.vault)?\.[a-z0-9_]{8}\.tmp")
+                found += [os.path.join(directory, n) for n in os.listdir(directory) if wanted.fullmatch(n)]
         return found
 
     def prune(self, now: Optional[datetime] = None) -> List[str]:

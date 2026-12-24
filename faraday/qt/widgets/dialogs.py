@@ -6,7 +6,7 @@ closed automatically when the vault locks.
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
@@ -51,6 +51,14 @@ class FaradayDialog(QDialog):
             b.setAutoDefault(False)
         self.footer.addWidget(b)
         return b
+
+    def event(self, event):
+        handled = super().event(event)
+        # Qt opens a dialog too low for a long form, and keeps its height when an error line appears.
+        if event.type() in (QEvent.LayoutRequest, QEvent.Show):
+            room = self.screen().availableGeometry().height() - 40  # the title bar
+            self.setMinimumHeight(min(room, self.layout().totalHeightForWidth(self.width())))
+        return handled
 
     def showEvent(self, event):
         theme.set_dark_title_bar(self, theme.current().dark)
@@ -135,9 +143,9 @@ class PasswordPromptDialog(FaradayDialog):
 
     def __init__(self, parent, title: str, prompt: str,
                  verify: Callable[[bytes, Callable[[bool], None]], None], confirm_text: str = "Confirm",
-                 danger: bool = False):
+                 danger: bool = False, wrong: str = "That is not the master password for this vault."):
         super().__init__(parent, title, 420)
-        self._verify = verify
+        self._verify, self._wrong = verify, wrong
         self.password: Optional[bytes] = None
         self.body.addLayout(_heading("shield-alert" if danger else "lock", "danger" if danger else "accent",
                                      title, prompt))
@@ -147,7 +155,7 @@ class PasswordPromptDialog(FaradayDialog):
         self.progress.setRange(0, 0)
         self.progress.hide()
         self.body.addWidget(self.progress)
-        self.error = label("", "error")
+        self.error = label("", "error", wrap=True)
         self.error.hide()
         self.body.addWidget(self.error)
         self.add_button("Cancel", "ghost", self.reject)
@@ -176,7 +184,7 @@ class PasswordPromptDialog(FaradayDialog):
             else:
                 self.edit.clear()
                 self.edit.setFocus()
-                self.error.setText("That is not the master password for this vault.")
+                self.error.setText(self._wrong)
                 self.error.show()
         self._verify(candidate, result)
 

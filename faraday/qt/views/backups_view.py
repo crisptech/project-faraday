@@ -12,12 +12,16 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
 
+from ...paths import documents_dir
+from ...vault.errors import SnapshotPasswordError
 from .. import theme
 from ..context import Page, page_layout
-from ..design.components import page_header
+from ..design.components import FlowLayout, page_header
 from ..formats import relative
+from ..services import emergency_sheet
 from ..widgets.common import Banner, Card, EmptyState, IconLabel, alive, button, divider, label
-from ..widgets.dialogs import BusyDialog, confirm, message
+from ..widgets.dialogs import BusyDialog, PasswordPromptDialog, confirm, message
+from .unlock_view import vault_title
 
 
 def _size(n: int) -> str:
@@ -57,12 +61,13 @@ class BackupsPage(Page):
             "Export a full backup to also copy your document attachments, for example to a USB drive.",
             "info", "info"))
 
-        actions = QHBoxLayout()
-        actions.setSpacing(theme.SPACE["sm"])
+        actions = FlowLayout(spacing=theme.SPACE["sm"])  # wraps when the window is narrow
         self.export_button = button("Export full backup", "primary", "download", self._export)
         actions.addWidget(self.export_button)
         actions.addWidget(button("Open snapshots folder", "", "folder-open", self._open_folder))
-        actions.addStretch(1)
+        self.sheet_button = button("Emergency sheet", "", "file-lock", self._emergency_sheet)
+        self.sheet_button.setToolTip("A page to print, so you or someone you trust can open the vault if this PC is gone")
+        actions.addWidget(self.sheet_button)
         col.addLayout(actions)
 
         self.card = Card(margins=18, spacing=8)
@@ -159,6 +164,18 @@ class BackupsPage(Page):
                 "you unlock it again with the password that was in use when this snapshot was taken.",
                 "Restore", danger=True):
             return
+        self._restore_with(path, password)
+
+    def _ask_snapshot_password(self, path: str):
+        dlg = PasswordPromptDialog(
+            self, "This snapshot has an earlier password",
+            "Your master password was changed after this snapshot was taken. Enter the one that was in use then.",
+            lambda pw, cb: self.ctx.service.check_snapshot_password(path, pw, cb, lambda _e: cb(False)), "Restore",
+            wrong="That password does not open this snapshot.")
+        if dlg.exec() == PasswordPromptDialog.Accepted and dlg.password and alive(self):
+            self._restore_with(path, dlg.password)
+
+    def _restore_with(self, path: str, password: bytes):
         self._show_busy("Restoring the snapshot...")
 
         def done(count):
@@ -167,13 +184,13 @@ class BackupsPage(Page):
 
         def failed(exc):
             self._hide_busy()
-            parent = self._parent()
-            if parent is None:
+            if isinstance(exc, SnapshotPasswordError) and alive(self) and self.ctx.service.is_unlocked:
+                self._ask_snapshot_password(path)
                 return
-            message(parent, "Could not restore the snapshot",
-                    "Nothing was changed. If you changed your master password after this snapshot "
-                    "was taken, it needs the password that was in use then.\n\n"
-                    f"Details: {str(exc) or type(exc).__name__}", "error")
+            parent = self._parent()
+            if parent is not None:
+                message(parent, "Could not restore the snapshot",
+                        f"Nothing was changed.\n\nDetails: {str(exc) or type(exc).__name__}", "error")
         self.ctx.service.restore_backup(path, password, done, failed)
 
     def _export(self):
@@ -200,6 +217,25 @@ class BackupsPage(Page):
             if parent is not None:
                 message(parent, "Could not export the backup", str(exc) or type(exc).__name__, "error")
         self.ctx.service.export_full_backup(folder, done, failed)
+
+    def _emergency_sheet(self):
+        vault = self.ctx.service.path
+        name = f"{vault_title(vault)} emergency sheet.pdf"
+        path, _ = QFileDialog.getSaveFileName(self, "Save the emergency sheet", os.path.join(str(documents_dir()), name), "PDF (*.pdf)")
+        if not path or not alive(self):
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            emergency_sheet.save(path, vault)
+        except OSError as exc:
+            message(self, "Could not save the sheet", str(exc) or type(exc).__name__, "error")
+            return
+        if confirm(self, "Print it, then write on it by hand",
+                   "The sheet has empty lines for your master password. Faraday never puts the password in the file. "
+                   "Write it on the printed page and keep that page somewhere safe, away from this PC.",
+                   "Open it to print", cancel_text="Later"):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def _open_folder(self):
         manager = self.ctx.service.manager

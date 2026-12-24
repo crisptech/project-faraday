@@ -17,12 +17,12 @@ Project Faraday **cannot** protect you from:
 
 - **Compromised operating system**: If your OS is compromised (malware, rootkits, etc.), an attacker may be able to access your vault while it's unlocked
 - **Keyloggers**: If keylogging software is installed, your master password may be captured
-- **Live-memory attacks**: If an attacker has access to your system's RAM while the vault is unlocked, they may be able to extract decrypted data
+- **Live-memory attacks**: If an attacker has administrator rights, or access to your system's RAM while the vault is unlocked, they may be able to extract decrypted data (see [Protected Memory](#protected-memory-windows) for what is blocked)
 - **Social engineering**: If someone tricks you into revealing your master password, the vault provides no protection
 
 ## Python Memory Limitations
 
-**Important**: Python does not provide guarantees about secure memory wiping. While Project Faraday attempts to clear sensitive data from memory with multiple overwrite passes, Python's garbage collector and memory management may:
+**Important**: Python does not provide guarantees about secure memory wiping. While Project Faraday overwrites the master password and the vault key in memory, Python's garbage collector and memory management may:
 
 - Keep copies of data in memory longer than expected
 - Not immediately overwrite memory when objects are deleted
@@ -30,9 +30,9 @@ Project Faraday **cannot** protect you from:
 - Create temporary copies during string operations
 
 **Enhanced protections**:
-- Multiple overwrite passes (3 passes) for sensitive buffers
-- Immediate clearing of encryption keys after use
-- Minimized lifetime of secrets in memory
+- The master password is overwritten as soon as the vault's key has been made from it
+- One copy of the vault key is kept while the vault is open, and locking overwrites it in place
+- On Windows, ordinary programs cannot open Faraday to read its memory (see [Protected Memory](#protected-memory-windows))
 
 **For maximum security, consider**:
 - Using a dedicated, isolated system for vault access
@@ -48,7 +48,7 @@ Project Faraday **cannot** protect you from:
   - **Low**: time_cost=3, memory_cost=65536 KB (64 MB), parallelism=4
   - **High**: time_cost=10, memory_cost=262144 KB (256 MB), parallelism=4
   - **Maximum**: time_cost=15, memory_cost=524288 KB (512 MB), parallelism=4
-- **Encryption**: AES-256-GCM or XChaCha20-Poly1305 via `cryptography` library
+- **Encryption**: AES-256-GCM via `cryptography` library
 - **Authentication**: All encrypted data includes authentication tags to prevent tampering
 - **Master Keys**: Master keys are derived from your password each time you unlock the vault and are not stored. The one exception is a vault you turn Windows Hello on for (see [Windows Hello](#windows-hello))
 
@@ -61,7 +61,7 @@ Project Faraday supports multiple security levels that balance security and perf
 - **High**: Enhanced security for sensitive data, slower unlock times
 - **Maximum**: Maximum security, significantly slower unlock times but strongest protection
 
-New vaults use the "standard" level by default. Existing vaults with older parameters continue to work (backward compatible). You can upgrade a vault using the `upgrade-vault` command. It re-encrypts the vault with a fresh salt, keeps the previous version as a snapshot, and refuses to run on vaults with document attachments (their keys derive from the master key and are not re-encrypted yet).
+New vaults use the "standard" level by default. Existing vaults with older parameters continue to work (backward compatible). You can upgrade a vault using the `upgrade-vault` command. It re-encrypts the vault and its documents with a fresh salt, keeps the previous version as a snapshot, and never lowers the level unless you ask for a lower one.
 
 ## Offline-Only Design
 
@@ -103,6 +103,36 @@ The application verifies permissions when unlocking vaults and warns if permissi
 - **No silent overwrites**: if the vault file changes on disk after it was opened (for example by a sync tool), Faraday refuses to save over it.
 - **Rollback**: if a save fails, the change is undone in memory as well, so what you see matches what is on disk.
 - **Forward compatible**: fields and entry types written by a newer Faraday are preserved, never dropped.
+
+### Changing the Master Password
+
+- Each document is first encrypted under a new key and a new name, next to the old file, and read back. The new vault is opened once with the new password. Only then is the vault file replaced, in one atomic step. An interruption at any point leaves exactly one working password, with every document readable.
+- A missing or damaged document stops the change, by name, before anything is replaced.
+- **Snapshots made earlier still open with the old password.** You choose whether to keep or remove them. If the old password may be known to someone, remove them. Old document files are kept as long as a snapshot needs them.
+- **An interrupted change can leave unused files behind**, and so can restoring an older snapshot between two changes. They are encrypted document copies in `<vault>.attachments/` that nothing refers to any more. They take up space, and Faraday does not remove them on its own.
+- If removing snapshots is interrupted, or another program holds one open, Faraday finishes the job when you next unlock the vault.
+- Locking the vault during a change stops it. The old password then still works.
+- Restoring a snapshot from before a change asks for the password that was in use then.
+- **Copies elsewhere keep the old password**: full backups, `.faraday` exports, and copies made by sync or backup tools. Changing the password cannot reach them. If the old password leaked, treat the secrets in those copies as exposed and change them.
+- Removing overwrites the files first, with the limits listed under [Secure File Deletion](#secure-file-deletion).
+- Windows Hello is turned off for the vault, because its stored key no longer fits.
+
+### Protected Memory (Windows)
+
+`Faraday.exe` and `faraday-cli.exe` restrict access to themselves as their first step:
+
+- Programs without administrator rights may see that Faraday runs and may end it, but may not open it to read or write its memory or to copy its handles.
+- If Faraday crashes, the report Windows makes leaves out the heap, where an open vault lives.
+
+This stops simple programs that copy the memory of others. **It does not stop** malware built to get around it, which can load its own code into Faraday through a Windows hook or one of its threads. Nor does it stop administrators, a driver, keyloggers, a program that started Faraday itself, or a program that changes Faraday's files on disk. It does not apply when you run Faraday from source with Python. An open vault necessarily holds its key and items in memory, so lock it when you are done.
+
+### Leaked-Password Check
+
+The check reads a list you downloaded and never uses the network. It looks up the SHA-1 of each password in that file, because that is how the list is written; nothing derived from your passwords is stored. Results are kept in memory until the vault locks. A list of another kind, unsorted or cut short is refused. For every password that is not found, Faraday also checks that the lines around its place are in order and leave no gap, and stops if they do. "Not in the list" does not prove a password is safe, only that it is not in the copy you have.
+
+### Emergency Sheet
+
+The PDF holds the vault's name and folder and instructions. It never holds the master password or any item. Once you have written the password on the printed page, that page and the vault file together open the vault, so keep them apart.
 
 ### Clipboard and Screen
 
@@ -148,12 +178,6 @@ Items in the trash and earlier passwords stay in the vault, encrypted like every
 - Exports from other password managers are plain text. After importing one, Faraday offers to securely delete the file.
 - Faraday never writes secrets to an unencrypted file. Its only full export is a `.faraday` archive protected by a password you choose (Argon2id and AES-256-GCM, the same as the vault).
 
-### Enhanced Memory Clearing
-
-- **Multiple overwrite passes**: Sensitive data is overwritten 3 times before clearing
-- **Immediate key clearing**: Encryption keys are cleared immediately after use
-- **Python limitations**: Note that Python's garbage collector may still keep copies in memory
-
 ## Best Practices
 
 1. **Use a strong master password**: Use a long, unique password (20+ characters recommended) that you can remember (or store in a separate secure location)
@@ -163,7 +187,7 @@ Items in the trash and earlier passwords stay in the vault, encrypted like every
 5. **Use full-disk encryption**: Encrypt your entire disk (BitLocker, FileVault, LUKS, etc.) for additional protection
 6. **Keep your system secure**: Use antivirus, keep your OS updated, and be cautious about what software you install
 7. **Don't share your master password**: Anyone with your master password can decrypt your vault
-8. **Upgrade existing vaults**: Use `faraday upgrade-vault` to upgrade older vaults to enhanced security parameters
+8. **Upgrade existing vaults**: Use `faraday upgrade-vault` to upgrade older vaults to enhanced security parameters, and change the master password if someone may know it
 9. **Secure deletion**: Use `--secure` flag when deleting vaults to prevent file recovery
 10. **Physical security**: Keep your computer physically secure, especially when the vault is unlocked
 

@@ -2,6 +2,30 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Version 4.1.0 - December 23, 2026
+
+A security release: change your master password, print an emergency sheet, check for leaked passwords offline, and make Faraday's memory harder to read for other programs. Vaults keep the same format (version 1), and 4.0 opens them too.
+
+### New
+- Change your master password in Settings > Security, or with `faraday change-password`. It also works for vaults that hold documents: every document is encrypted again and read back before the vault switches over in a single step. If the PC loses power halfway, either the old password or the new one works, with everything in place.
+- When you change it, you choose what happens to earlier snapshots. Keep them (restoring one asks for the password it was made with) or remove them, for when someone may know the old password.
+- Emergency sheet (Tools > Backups): a one-page PDF to print that says where your vault is and how to open it, with empty lines to write the master password on by hand. Faraday never puts the password or any item in the file.
+- Check for leaked passwords (Tools > Vault health, or `faraday health --breach-file`). It compares your passwords with a list from Have I Been Pwned that you download yourself, about 92 GB. Nothing is sent anywhere, and the result is forgotten when the vault locks.
+
+### Safer while it runs
+- On Windows, ordinary programs can no longer open `Faraday.exe` or `faraday-cli.exe` to read their memory. SECURITY.md lists what this does not stop.
+- The master password is wiped from memory as soon as the vault is open. In our test, the copies another program could find in an open Faraday went from 1 to 0.
+- Locking now overwrites the vault's key itself. Before, it overwrote a copy.
+- If Faraday crashes, the report Windows makes leaves out the memory that holds your vault.
+
+### Changed
+- `faraday upgrade-vault` works for vaults with documents, and no longer lowers a "high" or "maximum" vault to "standard" unless you ask for that level.
+- Document files are now written the same crash-safe way as the vault.
+
+### Fixed
+- Dialogs no longer squash or cut off their text on small screens or when an error message appears.
+- SECURITY.md no longer claims support for XChaCha20. Faraday has always used AES-256-GCM; the other code was never used and is gone.
+
 ## Version 4.0.1 - December 23, 2026
 
 Fixes ways the window could come back from the notification area looking normal but ignoring every click. Vaults and settings are unchanged.

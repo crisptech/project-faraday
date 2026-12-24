@@ -107,7 +107,7 @@ def test_three_failures_need_the_master_password_but_cancelling_does_not(enrolle
 def test_a_new_vault_key_drops_the_copy(enrolled, reopen, hello):
     vm = reopen(enrolled)
     old_key = vm.key_for_quick_unlock()
-    vm.rekey(new_password=b"a different password")
+    vm.rekey(b"a different password")
     vm.lock_vault()
     with pytest.raises(quick_unlock.QuickUnlockError):
         quick_unlock.vault_key(enrolled, 14)
@@ -153,7 +153,7 @@ def test_rekey_without_a_password_is_refused_after_quick_unlock(enrolled, reopen
     vm = _open(enrolled)
     before = open(enrolled, "rb").read()
     with pytest.raises(VaultPasswordNeededError):
-        vm.rekey()
+        vm.rekey(b"")
     assert open(enrolled, "rb").read() == before
     vm.lock_vault()
     reopen(enrolled)

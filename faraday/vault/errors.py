@@ -3,6 +3,8 @@ Vault error types. Every class subclasses a builtin so older callers that
 catch RuntimeError / OSError keep working.
 """
 
+from cryptography.exceptions import InvalidTag
+
 
 class VaultLockedError(RuntimeError):
     """The vault is locked; unlock it before reading or writing entries."""
@@ -28,8 +30,12 @@ class VaultPasswordNeededError(RuntimeError):
     """The vault was opened without its master password, and this operation needs it."""
 
 
-class AttachmentsPresentError(RuntimeError):
-    """The operation would make existing document attachments undecryptable."""
+class WrongPasswordError(ValueError):
+    """The current master password was not right, so nothing was changed."""
+
+
+class SnapshotPasswordError(InvalidTag):
+    """A snapshot was made with an earlier master password than the one given."""
 
 
 class AttachmentIntegrityError(ValueError):

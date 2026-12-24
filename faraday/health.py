@@ -1,6 +1,7 @@
 """
 Offline health checks over a vault's entries: weak, reused and old passwords,
-cards that are expired or about to, and logins without two-factor codes.
+cards that are expired or about to, and logins without two-factor codes. The
+result of a leaked-password check (faraday.breach) can be added.
 
 Secret values are measured and dropped. A finding names the entry and the
 problem, never the value. Nothing here imports Qt or touches the network.
@@ -21,7 +22,7 @@ from .models.schema import entry_title
 OLD_DAYS = 365          # a password unchanged for longer than this counts as old
 EXPIRY_WARN_DAYS = 60   # cards expiring within this many days are flagged
 
-PROBLEMS = ("weak", "reused", "expired", "expiring", "old")  # most urgent first
+PROBLEMS = ("breached", "weak", "reused", "expired", "expiring", "old")  # most urgent first
 SUGGESTIONS = ("no_2fa",)
 
 
@@ -37,6 +38,7 @@ class Report:
     findings: List[Finding] = field(default_factory=list)
     passwords: int = 0
     cards: int = 0
+    unchecked: Optional[int] = None  # items whose password the leaked-password check has not seen; None without one
 
     def of(self, kind: str) -> List[Finding]:
         return [f for f in self.findings if f.kind == kind]
@@ -94,11 +96,14 @@ def _month_after(month: int, year: int) -> datetime:
     return datetime(year + month // 12, month % 12 + 1, 1)
 
 
-def check(entries: Iterable[BaseEntry], now: Optional[datetime] = None) -> Report:
-    """Check readable entries. ``now`` is naive UTC and defaults to the current time."""
+def check(entries: Iterable[BaseEntry], now: Optional[datetime] = None, breach=None) -> Report:
+    """Check readable entries. ``now`` is naive UTC and defaults to the current time.
+
+    ``breach`` is a faraday.breach.Result, or None if no such check was made.
+    """
     now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     entries = list(entries)
-    report = Report()
+    report = Report(unchecked=None if breach is None else 0)
     add = lambda kind, entry, detail: report.findings.append(Finding(kind, entry.entry_id, detail))  # noqa: E731
 
     # Passwords are compared by a digest keyed with a value that only lives for this call.
@@ -108,6 +113,12 @@ def check(entries: Iterable[BaseEntry], now: Optional[datetime] = None) -> Repor
         if entry.get_entry_type() not in ("credential", "wifi") or not entry.password:
             continue
         report.passwords += 1
+        if breach is not None:
+            leaks = breach.count(entry.password)
+            if leaks is None:
+                report.unchecked += 1
+            elif leaks:
+                add("breached", entry, f"Seen {'once' if leaks == 1 else f'{leaks:,} times'} in known leaks")
         if estimate_entropy(entry.password) < WEAK_BITS:
             add("weak", entry, "One of the first passwords an attacker tries" if is_common(entry.password)
                 else "Short or simple enough to guess")

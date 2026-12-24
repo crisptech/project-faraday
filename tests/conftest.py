@@ -93,7 +93,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(appdata))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(appdata))
     monkeypatch.chdir(tmp_path)
-    from faraday import quick_unlock
+    from faraday import breach, quick_unlock
+    monkeypatch.setattr(breach, "SMALLEST", 0, raising=False)  # test lists are tiny
     monkeypatch.setattr(quick_unlock, "provider", NoHello())  # tests never open a Windows prompt
     guarded_open = _guarded(builtins.open, "open")
     monkeypatch.setattr(builtins, "open", guarded_open)

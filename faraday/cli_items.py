@@ -27,6 +27,7 @@ from .models.schema import (
     CHOICE, LINES, REGISTRY, SECRET_MULTILINE, TYPE_IDS, FieldSpec, TypeSpec, entry_subtitle, entry_title, is_secret,
     spec_for, to_text,
 )
+from .vault.security import exposed_to
 
 HIDDEN = "(hidden)"
 SEVERAL_LINES = (SECRET_MULTILINE, LINES)  # a secure note's content, a type's backup codes
@@ -462,10 +463,14 @@ def cmd_health(manager, args) -> int:
         except (OSError, breach.BreachFileError) as e:
             raise CliError(f"Cannot use {args.breach_file}: {e}")
     report = health.check(entries.values(), breach=leaks)
+    open_to = exposed_to(manager.vault_path)
     if args.json:
         return _json({"passwords": report.passwords, "cards": report.cards, "findings": [
             {"kind": f.kind, "id": f.entry_id, "title": entry_title(entries[f.entry_id]), "detail": f.detail}
-            for f in report.findings]})
+            for f in report.findings], "files_open_to": open_to})
+    if open_to:
+        print(f"The vault's files, which are encrypted, can also be opened by: {', '.join(open_to)}. "
+              "Saving any change restricts them to you.")
     if not report.findings:
         print(f"No problems found in {report.passwords} passwords and {report.cards} cards")
         return 0

@@ -43,6 +43,7 @@ from .errors import (
     AttachmentIntegrityError,
     SnapshotPasswordError,
     VaultChangedOnDiskError,
+    VaultInUseError,
     VaultKeyOutdatedError,
     VaultLockedError,
     VaultPasswordNeededError,
@@ -52,7 +53,7 @@ from .errors import (
 from .fileformat import build_vault_bytes, parse_vault_bytes
 from .filelock import VaultFileLock
 from .storage import serialize_vault_data, deserialize_vault_data
-from .security import secure_delete_file, set_vault_permissions, verify_vault_permissions
+from .security import private_folder, secure_delete_file
 from ..models.entry import BaseEntry, _utc_now, clean_tags
 from ..models.opaque_entry import OpaqueEntry
 from ..models.crypto_entry import CryptoEntry
@@ -188,11 +189,10 @@ class VaultManager:
             plaintext = serialize_vault_data({"entries": []})
             nonce, ciphertext = self.crypto.encrypt_aes_gcm(plaintext, master_key)
             data = build_vault_bytes(salt, params, nonce, ciphertext)
-            atomic_write_bytes(self.vault_path, data, overwrite=False)
+            atomic_write_bytes(self.vault_path, data, overwrite=False, private=True)
         except BaseException:
             self._file_lock.release()
             raise
-        self._apply_permissions()
         with self._lock:
             self.master_key = master_key
             self._salt = salt
@@ -213,7 +213,13 @@ class VaultManager:
         Raises FileNotFoundError, ValueError (damaged file), InvalidTag (wrong
         password or tampered file) or VaultInUseError (open elsewhere).
         """
-        return self._unlock(lambda vf: self.crypto.derive_master_key(vf.salt, **vf.kdf_params))
+        try:
+            return self._unlock(lambda vf: self.crypto.derive_master_key(vf.salt, **vf.kdf_params))
+        except VaultInUseError:
+            raise  # the password was not even tried; the caller may wait and try again
+        except BaseException:
+            self.crypto.forget_password()
+            raise
 
     def unlock_with_key(self, key: bytes, salt: bytes) -> bool:
         """Unlock with a vault key taken earlier by ``key_for_quick_unlock``, without the master password.
@@ -237,10 +243,6 @@ class VaultManager:
         if not os.path.exists(self.vault_path):
             _safe_log("unlock_failed", vault_path=self.vault_path, reason="vault_missing", source="core")
             raise FileNotFoundError(f"Vault file not found: {self.vault_path}")
-        is_secure, warning = verify_vault_permissions(self.vault_path)
-        if not is_secure and warning:
-            import warnings
-            warnings.warn(f"Security warning: {warning}", UserWarning)
         if not self.read_only:
             self._file_lock.acquire()
         try:
@@ -390,9 +392,10 @@ class VaultManager:
         current = self._check_disk_unchanged()
         if self.backups is not None:
             self.backups.snapshot_bytes(current)
-        atomic_write_bytes(self.vault_path, data)
+        atomic_write_bytes(self.vault_path, data, private=True)
         self._fingerprint = _fingerprint(data)
-        self._apply_permissions()
+        if os.path.isdir(self.vault_path + ".attachments"):
+            private_folder(self.vault_path + ".attachments")  # the snapshots' folder was seen to above
 
     def save_vault(self):
         """Save current vault state to file. Raises VaultLockedError if vault is locked."""
@@ -404,12 +407,6 @@ class VaultManager:
             self._finish_removal()
             self._wipe_retired_files()
         self._update_activity()
-
-    def _apply_permissions(self):
-        try:
-            set_vault_permissions(self.vault_path)
-        except Exception:
-            pass  # the data is already safely on disk
 
     def _mutate(self, change: Callable[[], None]) -> None:
         """Apply ``change`` to the entries, save, and roll back if either fails.
@@ -786,7 +783,7 @@ class VaultManager:
                 go_on()
                 self._write_vault(data)
                 if self._read_disk() != data:
-                    atomic_write_bytes(self.vault_path, current)
+                    atomic_write_bytes(self.vault_path, current, private=True)
                     raise OSError(errno.EIO, "The vault did not read back correctly; the old one was put back")
             except BaseException:
                 try:
@@ -1011,7 +1008,7 @@ class VaultManager:
             current = self._check_disk_unchanged()
             if self.backups is not None:
                 self.backups.snapshot_bytes(current)
-            atomic_write_bytes(self.vault_path, data)
+            atomic_write_bytes(self.vault_path, data, private=True)
             self._fingerprint = _fingerprint(data)
         self.lock_vault(reason="restored_backup")
         return count

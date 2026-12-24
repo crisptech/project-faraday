@@ -42,14 +42,14 @@ REM Check required packages
 echo [Checking Required Packages...]
 echo.
 
-set PACKAGES=argon2-cffi cryptography cbor2 PySide6
+set PACKAGES=argon2 cryptography cbor2 PySide6
 
 for %%p in (%PACKAGES%) do (
     python -c "import %%p" >nul 2>&1
     if !errorlevel! neq 0 (
         echo [X] %%p - NOT INSTALLED
     ) else (
-        for /f "tokens=2" %%v in ('python -c "import %%p; print(%%p.__version__)" 2^>^&1') do set PKG_VERSION=%%v
+        for /f %%v in ('python -c "import %%p; from importlib.metadata import version; print(version({'argon2': 'argon2-cffi'}.get('%%p', '%%p')))" 2^>^&1') do set PKG_VERSION=%%v
         echo [OK] %%p - !PKG_VERSION!
     )
 )

@@ -52,6 +52,8 @@ class HealthPage(Page):
         head, self.subtitle = page_header("Vault health", "", self.find_breach, back=("Tools", lambda: ctx.navigate("tools")))
         col.addLayout(head)
         col.addSpacing(4)
+        self.files = QVBoxLayout()  # filled when the check of the files' access comes back
+        col.addLayout(self.files)
         self.groups = QVBoxLayout()
         self.groups.setSpacing(14)
         col.addLayout(self.groups)
@@ -146,6 +148,8 @@ class HealthPage(Page):
         checked = report.passwords or report.cards
         self.subtitle.setText(f"{counts}. Checked on this PC, nothing is looked up online." if checked else "")
         self._show_breach(report)
+        path = svc.path
+        svc.check_files(lambda others: alive(self) and svc.path == path and self._show_files(others))
         clear_layout(self.groups)
         if not checked:
             self.groups.addWidget(EmptyState(
@@ -173,6 +177,43 @@ class HealthPage(Page):
                 line.addWidget(label(text, "muted"))
                 good.addWidget(fact)
         self.groups.addLayout(good)
+
+    def _show_files(self, others: List[str]):
+        clear_layout(self.files)
+        if others:
+            self.files.addWidget(self._files_card(others))
+
+    def _files_card(self, others: List[str]) -> Card:
+        """Not about an item, so it is not one of GROUPS: someone else on this PC may open the vault's files."""
+        card = Card(margins=16, spacing=10)
+        head = QHBoxLayout()
+        head.setSpacing(12)
+        head.addWidget(IconLabel("shield-alert", 18, "warning"))
+        head.addWidget(label("Other accounts can open the vault's files", "strong"), 1)
+        card.layout_.addLayout(head)
+        card.layout_.addWidget(label(
+            f"Windows lets these open or copy them: {', '.join(others)}. The files are encrypted, so nobody can read "
+            "them without your master password, but there is no reason to hand out copies.", "muted", wrap=True))
+        self.restrict = button("Restrict to me", "", "lock", self._restrict_files)
+        card.layout_.addWidget(self.restrict, 0, Qt.AlignLeft)
+        return card
+
+    def _restrict_files(self):
+        def done(left):
+            if alive(self):
+                self._show_files(left)
+            if left:
+                failed(None)
+            else:
+                self.ctx.toast("Other accounts can no longer open the vault's files", "success")
+
+        def failed(_exc):
+            if alive(self):
+                message(self, "Could not restrict every file",
+                        "Windows did not allow it, for example because another account owns a file. "
+                        "Your vault is unchanged.", "error")
+        self.restrict.setEnabled(False)
+        self.ctx.service.restrict_files(done, failed)
 
     def _group(self, kind: str, found: List[tuple]) -> Card:
         icon_name, role, title, why, action, field = GROUPS[kind]

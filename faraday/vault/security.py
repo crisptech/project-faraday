@@ -4,7 +4,7 @@ Security utilities for file operations and permissions.
 
 import os
 import sys
-from typing import Optional
+from typing import Iterator, List
 
 
 def secure_delete_file(filepath: str, passes: int = 3) -> bool:
@@ -33,66 +33,75 @@ def secure_delete_file(filepath: str, passes: int = 3) -> bool:
         return False
 
 
-def set_vault_permissions(vault_path: str) -> bool:
-    """Set restrictive file permissions on vault file.
-    
-    Unix: Sets mode to 0o600 (owner read/write only)
-    Windows: Attempts to restrict to current user (requires win32security)
-    
-    Args:
-        vault_path: Path to vault file
-        
-    Returns:
-        True if permissions were set successfully
+def _restrict(path: str) -> None:
+    folder = os.path.isdir(path)
+    if sys.platform != "win32":
+        os.chmod(path, 0o700 if folder else 0o600)
+        return
+    from . import winacl
+    if winacl.applies(path):
+        winacl.restrict(path, folder)
+
+
+def _others(path: str) -> List[str]:
+    if sys.platform != "win32":
+        return ["other accounts on this computer"] if os.stat(path).st_mode & 0o077 else []
+    from . import winacl
+    return [winacl.name_of(who) for who in winacl.others(path)] if winacl.applies(path) else []
+
+
+def restrict(path: str) -> bool:
+    """Let only the owner open a file or folder (on Windows also the system and administrators).
+
+    Does nothing on a Windows drive that is shared, used on other PCs or keeps
+    no access lists (see winacl.py). Never raises: what is protected this way is
+    encrypted too, and a save must not fail over it.
     """
-    if not os.path.exists(vault_path):
-        return False
     try:
-        if sys.platform != 'win32':
-            os.chmod(vault_path, 0o600)
-            return True
-        else:
-            try:
-                import win32security
-                import win32api
-                import ntsecuritycon as con
-                user, domain, _ = win32security.LookupAccountName("", win32api.GetUserName())
-                sd = win32security.GetFileSecurity(vault_path, win32security.DACL_SECURITY_INFORMATION)
-                dacl = win32security.ACL()
-                dacl.AddAccessAllowedAce(win32security.ACL_REVISION, con.FILE_ALL_ACCESS, user)
-                sd.SetSecurityDescriptorDacl(1, dacl, 0)
-                win32security.SetFileSecurity(vault_path, win32security.DACL_SECURITY_INFORMATION, sd)
-                return True
-            except ImportError:
-                return False
-    except (OSError, IOError):
+        _restrict(path)
+        return True
+    except Exception:
         return False
 
 
-def verify_vault_permissions(vault_path: str) -> tuple[bool, Optional[str]]:
-    """Verify vault file has restrictive permissions.
-    
-    Args:
-        vault_path: Path to vault file
-        
-    Returns:
-        Tuple of (is_secure, warning_message)
-        is_secure: True if permissions are restrictive
-        warning_message: Warning message if permissions are too permissive
-    """
-    if not os.path.exists(vault_path):
-        return False, "Vault file does not exist"
+def others_with_access(path: str) -> List[str]:
+    """Names of everyone else who may open ``path``. Empty if there is nobody, or if that cannot be told."""
     try:
-        if sys.platform != 'win32':
-            stat_info = os.stat(vault_path)
-            mode = stat_info.st_mode
-            if (mode & 0o077) != 0:  # Check if group or other have permissions
-                return False, f"Vault file has permissive permissions (mode: {oct(mode)}). Should be 0o600."
-            return True, None
-        else:
-            return True, None
-    except (OSError, IOError):
-        return False, "Could not verify file permissions"
+        return _others(path)
+    except Exception:
+        return []
+
+
+def private_folder(path: str) -> None:
+    """Make sure the folder exists and only the owner may open it and what is in it."""
+    os.makedirs(path, exist_ok=True)
+    if others_with_access(path):
+        restrict(path)
+
+
+def _vault_files(vault_path: str) -> Iterator[str]:
+    """The vault, its snapshots and its documents, with the folders those are in."""
+    yield vault_path
+    for folder in (vault_path + ".backups", vault_path + ".attachments"):
+        if os.path.isdir(folder):
+            yield folder
+            yield from (os.path.join(folder, name) for name in sorted(os.listdir(folder)))
+
+
+def exposed_to(vault_path: str) -> List[str]:
+    """Names of everyone else who may open the vault or any of its files."""
+    found = {}
+    for path in _vault_files(vault_path):
+        found.update(dict.fromkeys(others_with_access(path)))
+    return list(found)
+
+
+def restrict_vault(vault_path: str) -> List[str]:
+    """Restrict a vault and all its files. Returns whoever may still open one of them."""
+    for path in _vault_files(vault_path):
+        if others_with_access(path):
+            restrict(path)
+    return exposed_to(vault_path)
 
 
 def secure_delete_temp_file(temp_path: str, passes: int = 3) -> bool:

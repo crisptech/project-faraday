@@ -2,9 +2,17 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
-## Unreleased
+## Version 4.1.1 - December 24, 2026
+
+A maintenance release: the vault's snapshots and documents are as private as the vault, and the encryption libraries are up to date. Vaults keep the same format (version 1), and 4.1.0 opens them too.
 
 - `faraday --help` and the README now say what each command does. `--vault` explains where a bare name is looked for, `--vaultlist` names the folder it lists, `unlock` says it only checks the password, `delete-vault` says what it asks and what it leaves in place, and the README has a working example of a vault in another folder. Contributed by [@dongheun89](https://github.com/dongheun89) in [#7](https://github.com/crisptech/project-faraday/pull/7).
+- Snapshots and document files are now closed to other accounts on the PC, like the vault itself. Before, they kept whatever access their folder gives, and with Faraday run from source the vault did too.
+- Vault health and `faraday health` say when other accounts can open the vault's files. Vault health has a button that closes them.
+- A mistyped master password is wiped from memory too, not only the right one.
+- Updated the encryption libraries. `cryptography` goes from 42 to 51, past several published security problems in it. Vaults go back and forth between 4.1.0 and this version unchanged.
+- SECURITY.md says how to report a security problem privately, and is plainer about what overwriting deleted files and guessing passwords come down to.
+- Fixed: `dependencies.bat` always said `argon2` was not installed.
 - Fixed: the dialog for changing the master password could squash its text on a small screen with large text and Windows Hello on.
 
 ## Version 4.1.0 - December 23, 2026

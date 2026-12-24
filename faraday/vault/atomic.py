@@ -10,6 +10,8 @@ import os
 import tempfile
 import time
 
+from .security import restrict
+
 _REPLACE_RETRIES = 5
 _RETRY_DELAY = 0.05
 
@@ -41,11 +43,12 @@ def _move_into_place(tmp: str, path: str, overwrite: bool) -> None:
         os.remove(tmp)
 
 
-def atomic_write_bytes(path: str, data: bytes, *, overwrite: bool = True) -> None:
+def atomic_write_bytes(path: str, data: bytes, *, overwrite: bool = True, private: bool = False) -> None:
     """Write ``data`` to ``path`` atomically.
 
     With ``overwrite=False`` the call raises FileExistsError instead of
-    replacing an existing file. Antivirus and the search indexer briefly hold
+    replacing an existing file. ``private=True`` lets only the owner open it,
+    from before the first byte is written. Antivirus and the search indexer briefly hold
     files open on Windows, so a PermissionError on the final move is retried.
     """
     path = os.path.abspath(path)
@@ -53,6 +56,8 @@ def atomic_write_bytes(path: str, data: bytes, *, overwrite: bool = True) -> Non
     fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=directory)
     try:
         with os.fdopen(fd, "wb") as fh:
+            if private:
+                restrict(tmp)
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())

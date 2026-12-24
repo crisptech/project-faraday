@@ -8,6 +8,7 @@ from ... import __version__
 from .. import icons, theme
 from ..context import Page, page_layout
 from ..design.components import page_header
+from ..services import diagnostics
 from ..widgets.common import Card, IconLabel, button, label
 
 GITHUB_URL = "https://github.com/crisptech/project-faraday"
@@ -33,6 +34,10 @@ CREDITS = (
 
 def _open(url: str):
     QDesktopServices.openUrl(QUrl(url))
+
+
+def _open_log_folder():
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(diagnostics.log_path().parent)))
 
 
 class AboutPage(Page):
@@ -73,6 +78,8 @@ class AboutPage(Page):
         discord = button("Discord", "link", "external-link", lambda: _open(DISCORD_URL), DISCORD_URL)
         links.addWidget(github)
         links.addWidget(discord)
+        links.addWidget(button("Open log folder", "link", "folder-open", _open_log_folder,
+                               "faraday.log helps find out why the app misbehaved. It holds no names, paths or secrets."))
         links.addStretch(1)
         hero.layout_.addLayout(links)
         col.addWidget(hero)

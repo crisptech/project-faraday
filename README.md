@@ -1,6 +1,6 @@
 # Project Faraday
 
-![version](https://img.shields.io/badge/version-4.0.0-blue)
+![version](https://img.shields.io/badge/version-4.0.1-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
@@ -494,8 +494,10 @@ Vault files are encrypted and stored locally. The format is versioned; see the [
   different default folder. Keep vaults out of source folders so tools like `git clean` can never touch them.
 - **Automatic snapshots**: `<vault>.backups/` next to each vault
 - **Attachments**: `<vault>.attachments/` next to each vault (encrypted)
-- **Settings, recent vaults, action PIN, access log**: `%LOCALAPPDATA%\FaradayVault\` on Windows
+- **Settings, recent vaults, action PIN, access log, diagnostic log**: `%LOCALAPPDATA%\FaradayVault\` on Windows
   (`~/.config/FaradayVault/` elsewhere), or the `data` folder next to the exe in the portable version. Set `FARADAY_APPDATA` to use a different folder.
+- **Diagnostic log**: `faraday.log` in the same folder (About > Open log folder). It helps find out why the app
+  misbehaved, and holds no vault names, paths, item titles or secrets.
 - **Default CLI vault**: `Documents\Faraday\faraday.vault` (if no `--vault` flag is used; a bare
   `--vault name.vault` also means a file in that folder)
 

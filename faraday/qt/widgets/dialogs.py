@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from ... import pin as pin_store
 from .. import theme
+from ..services import diagnostics
 from .common import IconLabel, SecretLineEdit, alive, button, label
 
 
@@ -54,6 +55,11 @@ class FaradayDialog(QDialog):
     def showEvent(self, event):
         theme.set_dark_title_bar(self, theme.current().dark)
         super().showEvent(event)
+        diagnostics.event("prompt_opened", type(self).__name__)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        diagnostics.event("prompt_closed", type(self).__name__)
 
 
 def _heading(icon_name: str, role: str, title: str, text: str) -> QHBoxLayout:

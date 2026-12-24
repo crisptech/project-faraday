@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from ...models.schema import REGISTRY
 from .. import icons, theme
 from ..design.components import FlowLayout, keycap
+from ..services import diagnostics
 from ..widgets.common import IconLabel, clear_layout, label
 from .entries_view import EntryDelegate
 
@@ -228,8 +229,13 @@ class CommandPalette(QDialog):
         line.setProperty("divider", "true")
         layout.addWidget(line)
 
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        diagnostics.event("prompt_closed", "CommandPalette")
+
     def showEvent(self, event):
         super().showEvent(event)
+        diagnostics.event("prompt_opened", "CommandPalette")
         parent = self.parentWidget()
         if parent is not None:
             self.move(parent.mapToGlobal(QPoint((parent.width() - self.wide) // 2, max(60, parent.height() // 8))))

@@ -10,12 +10,12 @@ from typing import Optional
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget,
+    QApplication, QDialog, QFileDialog, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 from . import icons, theme
 from .context import AppContext
-from .services import actions, capture, win_frame
+from .services import actions, capture, diagnostics, win_frame
 from .services.hotkey import GlobalHotkey, available as hotkey_available
 from .services.idle import IdleMonitor
 from .views.command_palette import Command, CommandPalette
@@ -201,17 +201,17 @@ class MainWindow(QMainWindow):
                        lambda e: actions.copy_username(self.ctx, self, e)).exec()
 
     def toggle_quick_access(self):
-        if self._modal_open():
-            self.bring_to_front()  # answer the open question first
+        prompt = QApplication.activeModalWidget()
+        if prompt is not None:  # answer the open question first
+            if self._quick is not None and prompt in self._quick.findChildren(QDialog):
+                self._show_prompt(prompt)
+            else:
+                self.bring_to_front()
             return
         if self._quick is None:
             from .views.quick_access import QuickAccess
             self._quick = QuickAccess(self.ctx, self)
         self._quick.toggle()
-
-    def _modal_open(self) -> bool:
-        modal = QApplication.activeModalWidget()
-        return modal is not None and not (self._quick is not None and self._quick.isVisible())
 
     def open_generator_dialog(self):
         from .views.generator_view import GeneratorDialog
@@ -266,9 +266,55 @@ class MainWindow(QMainWindow):
         self.tray.setToolTip(f"Faraday - {self.ctx.service.vault_name()} (unlocked)" if unlocked else "Faraday (locked)")
 
     def bring_to_front(self):
-        self.showNormal()
+        """Show the window as it was, maximised or not. If a prompt blocks it, the prompt gets the keyboard."""
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.show()
         self.raise_()
-        self.activateWindow()
+        prompt = QApplication.activeModalWidget()
+        if prompt is None:
+            self.activateWindow()
+        else:
+            self._show_prompt(prompt)
+        diagnostics.event("restored", type(prompt).__name__)
+        QTimer.singleShot(0, lambda: alive(self) and self._unblock())
+
+    def _show_prompt(self, prompt: QWidget):
+        """Put an open prompt where it can be seen and answered."""
+        if not isinstance(prompt, QFileDialog):  # Windows draws and places those itself
+            centre = prompt.frameGeometry().center()
+            screen = QApplication.screenAt(centre)
+            over_main = self.isVisible() and prompt.parentWidget() is not self._quick
+            if screen is None or (over_main and screen is not self.screen()):
+                target = self.screen() if over_main else QApplication.primaryScreen()
+                area, frame = target.availableGeometry(), prompt.frameGeometry()
+                frame.moveCenter(self.frameGeometry().center() if over_main else area.center())
+                frame.moveLeft(max(area.left(), min(frame.left(), area.right() - frame.width())))
+                frame.moveTop(max(area.top(), min(frame.top(), area.bottom() - frame.height())))
+                prompt.move(frame.topLeft())
+                diagnostics.event("prompt_moved", type(prompt).__name__)
+        prompt.raise_()
+        prompt.activateWindow()
+
+    def _unblock(self):
+        """Windows and Qt must agree on what blocks the window, or it looks normal and ignores every click."""
+        if not win_frame.supported() or not self.isVisible():
+            return
+        if QApplication.activeModalWidget() is None:
+            if not win_frame.is_enabled(self):
+                win_frame.enable(self)
+                diagnostics.event("repaired", "window_was_blocked")
+            return
+        for w in QApplication.topLevelWidgets():
+            if w.isModal() and w.isVisible() and not isinstance(w, QFileDialog) and not win_frame.is_shown(w):
+                win_frame.show_native(w)
+                diagnostics.event("repaired", "prompt_was_hidden", type(w).__name__)
+
+    def blocked_click(self):
+        """The window was clicked while a prompt blocks it: show the prompt instead of doing nothing."""
+        self._unblock()
+        prompt = QApplication.activeModalWidget()
+        if prompt is not None:
+            self._show_prompt(prompt)
 
     def quit(self):
         self._quitting = True
@@ -304,6 +350,8 @@ class MainWindow(QMainWindow):
             try:
                 import ctypes.wintypes
                 msg = ctypes.wintypes.MSG.from_address(int(message))
+                if win_frame.is_blocked_click(msg):
+                    QTimer.singleShot(0, lambda: alive(self) and self.blocked_click())
                 if self.custom_frame and hasattr(self, "title_bar"):
                     answer = win_frame.handle(self, self.title_bar, msg)
                     if answer is not None:
@@ -323,8 +371,11 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(0, lambda: self.lock("minimized"))
             if self.ctx.settings.minimize_to_tray and self.tray.isVisible():
                 QTimer.singleShot(0, self.hide)
+            diagnostics.event("minimised", type(QApplication.activeModalWidget()).__name__)
         if event.type() == QEvent.WindowStateChange:
             self.title_bar.state_changed()
+            if not self.isMinimized():
+                QTimer.singleShot(0, lambda: alive(self) and self._unblock())
         super().changeEvent(event)
 
     def closeEvent(self, event):

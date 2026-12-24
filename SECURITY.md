@@ -130,6 +130,10 @@ Off by default, and set per vault. With it on, this PC holds a copy of that vaul
 
 The quick access window copies to the clipboard through the same PIN check and timed clearing as the main window. It never types into other apps, keeps no secrets of its own, and closes when the vault locks.
 
+### Diagnostic Log
+
+The app keeps a small `faraday.log` in the settings folder (at most 256 KB, plus one older file). It records when the window was minimised or restored, which kind of prompt opened, and the type and code location of unexpected errors. It never records vault names, paths, item titles, typed text or error messages. It stays on this PC, and you can delete it at any time.
+
 ### Command Line
 
 - New commands never take secrets as arguments, because those end up in the shell history. They ask, or read standard input with `--password-stdin`. The older `add-credential` still takes the password as an argument; prefer `faraday add credential`.

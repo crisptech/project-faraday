@@ -15,7 +15,9 @@ from typing import Optional, Tuple
 from PySide6.QtCore import QPoint
 from PySide6.QtGui import QGuiApplication
 
-WM_NCCALCSIZE, WM_NCHITTEST = 0x0083, 0x0084
+WM_SETCURSOR, WM_NCCALCSIZE, WM_NCHITTEST = 0x0020, 0x0083, 0x0084
+HTERROR = 0xFFFE  # what Windows reports for the mouse over a window blocked by a prompt
+_BUTTONS_DOWN = (0x0201, 0x0204, 0x0207)
 WM_NCMOUSEMOVE, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE = 0x00A0, 0x00A1, 0x00A2, 0x02A2
 HTCLIENT, HTCAPTION, HTMAXBUTTON = 1, 2, 9
 HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT = range(10, 18)
@@ -38,7 +40,10 @@ if sys.platform == "win32":
     _user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
     _user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
     _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]
-    _user32.IsZoomed.argtypes = [wintypes.HWND]
+    _user32.EnableWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
+    _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    for _name in ("IsZoomed", "IsWindowEnabled", "IsWindowVisible"):
+        getattr(_user32, _name).argtypes = [wintypes.HWND]
     _user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     _user32.GetDpiForWindow.argtypes = [wintypes.HWND]
     _user32.GetSystemMetricsForDpi.argtypes = [ctypes.c_int, wintypes.UINT]
@@ -68,6 +73,28 @@ def apply(window) -> None:
     margins = _MARGINS(0, 0, 0, 1)  # any non-zero margin keeps the native shadow and rounded corners
     ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(wintypes.HWND(hwnd), ctypes.byref(margins))
     _user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)  # FRAMECHANGED only
+
+
+def is_enabled(window) -> bool:
+    """False while Windows ignores clicks on the window, as it does behind an open prompt."""
+    return bool(_user32.IsWindowEnabled(int(window.winId())))
+
+
+def enable(window) -> None:
+    _user32.EnableWindow(int(window.winId()), True)
+
+
+def is_shown(window) -> bool:
+    return bool(_user32.IsWindowVisible(int(window.winId())))
+
+
+def show_native(window) -> None:
+    _user32.ShowWindow(int(window.winId()), 8)  # SW_SHOWNA
+
+
+def is_blocked_click(msg) -> bool:
+    """A mouse button was pressed on a window that is blocked by a prompt."""
+    return msg.message == WM_SETCURSOR and msg.lParam & 0xFFFF == HTERROR and (msg.lParam >> 16) & 0xFFFF in _BUTTONS_DOWN
 
 
 def _border(hwnd: int) -> int:

@@ -2,6 +2,20 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Version 4.0.1 - December 23, 2026
+
+Fixes ways the window could come back from the notification area looking normal but ignoring every click. Vaults and settings are unchanged.
+
+### Fixed
+- When a prompt is waiting for an answer, opening Faraday from the notification area, or clicking the blocked window, now brings that prompt forward. Before, the main window came forward and the prompt could stay out of sight.
+- A prompt that ended up hidden or outside the screen is shown on the window again.
+- Pressing the quick access shortcut while it asks for your PIN keeps the prompt in front. It used to close quick access and leave the prompt behind, which blocked the main window.
+- If Windows still blocks the window when no prompt is open, Faraday unblocks it.
+- A maximised window is still maximised after a trip to the notification area, or when you start Faraday a second time.
+
+### New
+- A small diagnostic log, `faraday.log`, helps find out why the app misbehaved (About > Open log folder). It holds no vault names, paths, item titles or secrets.
+
 ## Version 4.0.0 - December 23, 2026
 
 A new look, a faster way to reach your passwords, and the everyday features 3.0 was missing. Vaults keep the same format (version 1), so 3.0.0 vaults open as they are.

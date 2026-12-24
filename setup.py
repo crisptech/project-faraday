@@ -13,7 +13,7 @@ if os.path.exists("README.md"):
 
 setup(
     name="project-faraday",
-    version="4.0.0",
+    version="4.0.1",
     author="Project Faraday Contributors",
     description="An offline-first password vault for storing credentials and cryptocurrency addresses",
     long_description=long_description if long_description else "An offline-first password vault",

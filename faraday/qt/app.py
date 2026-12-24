@@ -7,9 +7,10 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
-from .. import access_log
+from .. import __version__, access_log
 from ..settings import load_settings
 from . import icons, theme
+from .services import diagnostics
 
 APP_ID = "PureTech.Faraday"
 
@@ -77,6 +78,8 @@ def main(argv=None) -> int:
     if _hand_off_to_running_instance():  # before building anything: a second launch only wakes the first
         return 0
     _hold_mutex()
+    diagnostics.start()
+    diagnostics.event("started", f"v{__version__}")
     app, ctx, window = build_app(argv)
     server = QLocalServer(app)
     QLocalServer.removeServer(_server_name())  # clears a stale socket after a crash (POSIX)
@@ -93,6 +96,7 @@ def main(argv=None) -> int:
         pass
     window.show()
     code = app.exec()
+    diagnostics.event("ended")
     try:
         access_log.record("app_closed", source="gui")
     except Exception:

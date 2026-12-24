@@ -13,7 +13,7 @@ from typing import List
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QListView, QProgressBar, QVBoxLayout, QWidget,
+    QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QListView, QProgressBar, QVBoxLayout, QWidget,
 )
 
 from .. import theme
@@ -155,6 +155,9 @@ class QuickAccess(QWidget):
     def dismiss(self):
         if not self.isVisible():
             return
+        for prompt in self.findChildren(QDialog):  # a PIN prompt left behind would block the main window
+            if prompt.isVisible():
+                prompt.reject()
         self.hide()
         self.edit.clear()
         self.password.clear()

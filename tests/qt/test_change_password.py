@@ -1,5 +1,7 @@
 """Changing the master password from Settings."""
 
+import sys
+
 import pytest
 from PySide6.QtWidgets import QApplication, QComboBox, QLabel
 
@@ -223,6 +225,7 @@ def test_a_change_stopped_by_a_lock_is_reported(dialog, qtbot, monkeypatch):
     assert "not changed" in told[0][0]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Hello")
 def test_settings_shows_windows_hello_as_on_after_it_was_turned_on_again(gui, qtbot, monkeypatch, hello):
     ctx, window = gui
     m = ctx.service.manager

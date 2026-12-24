@@ -12,6 +12,7 @@ import builtins
 import hashlib
 import io
 import os
+import pathlib
 import shutil
 from pathlib import Path
 
@@ -101,6 +102,9 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(io, "open", guarded_open)  # what pathlib uses
     for name in ("open", "replace", "rename", "remove", "unlink", "link", "listdir", "scandir", "mkdir", "rmdir"):
         monkeypatch.setattr(os, name, _guarded(getattr(os, name), name))
+    accessor = getattr(pathlib, "_NormalAccessor", None)  # Python 3.10: pathlib keeps its own references
+    for name in ("open", "replace", "rename", "unlink", "link", "listdir", "scandir", "mkdir", "rmdir") if accessor else ():
+        monkeypatch.setattr(accessor, name, staticmethod(_guarded(getattr(accessor, name), name)))
     for name in ("copy", "copy2", "copyfile", "move", "rmtree"):
         monkeypatch.setattr(shutil, name, _guarded(getattr(shutil, name), name))
     yield tmp_path

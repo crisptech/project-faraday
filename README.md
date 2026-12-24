@@ -1,5 +1,6 @@
 # Project Faraday
 
+[![tests](https://github.com/crisptech/project-faraday/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/crisptech/project-faraday/actions/workflows/test.yml)
 ![version](https://img.shields.io/badge/version-4.1.0-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
@@ -152,7 +153,7 @@ Project Faraday implements industry-standard cryptographic primitives:
 
 ### Prerequisites
 
-- Windows 10/11 (Linux and macOS also work)
+- Windows 10/11, Linux or macOS. Every change is tested on all three, with Python 3.10 and 3.13. The ready-made app, quick access, Windows Hello and protected memory are for Windows only
 - Python 3.10 or later (3.11 or later for Windows Hello)
 - pip
 
@@ -641,6 +642,8 @@ python -m faraday gui
 pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+GitHub runs the same tests on every pull request (`.github/workflows/test.yml`).
 
 Tests never touch real vaults; a guard in `tests/conftest.py` fails any test that reaches `Documents\Faraday`.
 For manual runs against a throwaway vault, point `FARADAY_VAULTS_DIR` and `FARADAY_APPDATA` at a scratch folder.

@@ -6,13 +6,14 @@ closed automatically when the vault locks.
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ... import pin as pin_store
 from .. import theme
+from ..services import diagnostics
 from .common import IconLabel, SecretLineEdit, alive, button, label
 
 
@@ -28,6 +29,7 @@ class FaradayDialog(QDialog):
         self.setModal(True)
         self.setMinimumWidth(width)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.finished.connect(self.deleteLater)  # or the main window keeps it, with every secret typed into it
         outer = QVBoxLayout(self)
         outer.setContentsMargins(22, 20, 22, 18)
         outer.setSpacing(14)
@@ -50,9 +52,22 @@ class FaradayDialog(QDialog):
         self.footer.addWidget(b)
         return b
 
+    def event(self, event):
+        handled = super().event(event)
+        # Qt opens a dialog too low for a long form, and keeps its height when an error line appears.
+        if event.type() in (QEvent.LayoutRequest, QEvent.Show):
+            room = self.screen().availableGeometry().height() - 40  # the title bar
+            self.setMinimumHeight(min(room, self.layout().totalHeightForWidth(self.width())))
+        return handled
+
     def showEvent(self, event):
         theme.set_dark_title_bar(self, theme.current().dark)
         super().showEvent(event)
+        diagnostics.event("prompt_opened", type(self).__name__)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        diagnostics.event("prompt_closed", type(self).__name__)
 
 
 def _heading(icon_name: str, role: str, title: str, text: str) -> QHBoxLayout:
@@ -97,6 +112,7 @@ class PinDialog(FaradayDialog):
         self.edit.setEchoMode(QLineEdit.Password)
         self.edit.setMaxLength(16)
         self.edit.setPlaceholderText("PIN")
+        self.edit.setAccessibleName("PIN")
         self.edit.setAlignment(Qt.AlignCenter)
         self.edit.setProperty("mono", "true")
         self.body.addWidget(self.edit)
@@ -127,9 +143,9 @@ class PasswordPromptDialog(FaradayDialog):
 
     def __init__(self, parent, title: str, prompt: str,
                  verify: Callable[[bytes, Callable[[bool], None]], None], confirm_text: str = "Confirm",
-                 danger: bool = False):
+                 danger: bool = False, wrong: str = "That is not the master password for this vault."):
         super().__init__(parent, title, 420)
-        self._verify = verify
+        self._verify, self._wrong = verify, wrong
         self.password: Optional[bytes] = None
         self.body.addLayout(_heading("shield-alert" if danger else "lock", "danger" if danger else "accent",
                                      title, prompt))
@@ -139,7 +155,7 @@ class PasswordPromptDialog(FaradayDialog):
         self.progress.setRange(0, 0)
         self.progress.hide()
         self.body.addWidget(self.progress)
-        self.error = label("", "error")
+        self.error = label("", "error", wrap=True)
         self.error.hide()
         self.body.addWidget(self.error)
         self.add_button("Cancel", "ghost", self.reject)
@@ -168,7 +184,7 @@ class PasswordPromptDialog(FaradayDialog):
             else:
                 self.edit.clear()
                 self.edit.setFocus()
-                self.error.setText("That is not the master password for this vault.")
+                self.error.setText(self._wrong)
                 self.error.show()
         self._verify(candidate, result)
 
@@ -186,6 +202,7 @@ class SetPinDialog(FaradayDialog):
         for edit, ph in ((self.first, "New PIN (4 or more digits)"), (self.second, "Repeat PIN")):
             edit.setEchoMode(QLineEdit.Password)
             edit.setPlaceholderText(ph)
+            edit.setAccessibleName(ph)
             edit.setMaxLength(16)
             edit.setProperty("mono", "true")
             self.body.addWidget(edit)

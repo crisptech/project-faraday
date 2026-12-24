@@ -1,36 +1,40 @@
 # Project Faraday
 
-![version](https://img.shields.io/badge/version-3.0.0-blue)
+![version](https://img.shields.io/badge/version-4.1.0-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
 ![encryption](https://img.shields.io/badge/encryption-AES--256--GCM-orange)
 ![kdf](https://img.shields.io/badge/KDF-Argon2id-informational)
 ![telemetry](https://img.shields.io/badge/telemetry-none-blueviolet)
-![made](https://img.shields.io/badge/made%20by-Pure%20Tech-2ea043)
+![made](https://img.shields.io/badge/made%20by-Crisp%20Tech-2ea043)
 
 Copyright © 2026 Crisp Tech
 
-Project Faraday is a secure, offline-first credential and digital-asset vault developed and maintained by Crisp Tech. It provides both a command-line interface and a native graphical application for storing passwords, cryptographic keys, and sensitive records with provably strong, locally executed cryptography.
+Project Faraday is a secure, offline-first credential and digital-asset vault developed and maintained by Crisp Tech. It provides both a command-line interface and a native graphical application for storing passwords, cryptographic keys, and sensitive records, encrypted on your own machine with Argon2id and AES-256-GCM. It protects a vault file that is stolen or copied; it cannot protect you from malware, keyloggers or anyone reading memory on your PC while the vault is open (see [Threat Model](#threat-model)).
 
-![Faraday overview](docs/screenshots/overview.png)
+![Faraday home](docs/screenshots/home.png)
 
 ## Screenshots
 
 | | |
 |---|---|
-| ![Logins with the detail pane](docs/screenshots/logins.png) | ![Live two-factor codes in the Spiral theme](docs/screenshots/two-factor-spiral.png) |
-| **Every item, every field.** Copy any field; secrets stay masked until you reveal them. | **Live two-factor codes** with a countdown, shown here in the Spiral theme. |
-| ![Command palette](docs/screenshots/command-palette.png) | ![Theme gallery](docs/screenshots/themes.png) |
-| **Ctrl+K** jumps to any item or command. | **14 themes**, including all the classics from 3.0. |
-| ![Password generator](docs/screenshots/generator-light.png) | ![Lock screen](docs/screenshots/lock-screen.png) |
-| **Generator** for passwords and passphrases, even while locked. | **Lock screen.** Auto-locks when idle or when Windows locks. |
+| ![Logins with the detail pane](docs/screenshots/logins.png) | ![Quick access](docs/screenshots/quick-access.png) |
+| **Every item, every field.** Copy any field; secrets stay masked until you reveal them. | **Quick access** opens over any app and copies a password, username or 2FA code. |
+| ![Vault health](docs/screenshots/health.png) | ![Search palette](docs/screenshots/command-palette.png) |
+| **Vault health** finds weak, reused, old and leaked passwords, offline. | **Ctrl+K** jumps to any item or command. |
+| ![Logins in the light theme](docs/screenshots/logins-light.png) | ![Theme gallery](docs/screenshots/themes.png) |
+| **Copper light**, the light flagship theme. | **15 themes**, including all the earlier ones. |
+| ![Password generator](docs/screenshots/generator-light.png) | ![Two-factor codes in the Spiral theme](docs/screenshots/two-factor-spiral.png) |
+| **Generator** for passwords and passphrases, even while locked. | **Live two-factor codes**, shown here in the Spiral theme. |
+
+![Lock screen](docs/screenshots/lock-screen.png)
 
 Screenshots use a demo vault with made-up data (`python scripts/make_screenshots.py` regenerates them).
 
 ## Overview
 
-Project Faraday is an enterprise-grade secrets-management solution engineered around a single principle: **your data never leaves your machine**. All key derivation and encryption operations are performed locally. There are no cloud services, no network calls, and no telemetry. Vaults are stored as encrypted files that remain entirely under the owner's control and can be backed up or transferred at will.
+Project Faraday is a secrets vault built around a single principle: **your data never leaves your machine**. All key derivation and encryption operations are performed locally. There are no cloud services, no network calls, and no telemetry. Vaults are stored as encrypted files that remain entirely under the owner's control and can be backed up or transferred at will.
 
 The product targets individuals and teams who require verifiable data sovereignty without the lock-in, recurring cost, or trust assumptions of hosted password managers.
 
@@ -48,7 +52,7 @@ Most mainstream password managers are cloud-centric and subscription-based, whic
 
 **Our approach:**
 
-Project Faraday delivers a professionally engineered secrets-management system that runs entirely on the local device. Whether storing cryptocurrency wallets, banking credentials, API keys, or personal identity records, data is encrypted at rest and never transmitted. The resulting vault file is portable, backup-friendly, and free of accounts, subscriptions, or external dependencies.
+Project Faraday is a secrets vault that runs entirely on the local device. Whether storing cryptocurrency wallets, banking credentials, API keys, or personal identity records, data is encrypted at rest and never transmitted. The resulting vault file is portable, backup-friendly, and free of accounts, subscriptions, or external dependencies.
 
 **Ideal for:**
 
@@ -93,19 +97,27 @@ Crisp Tech is a software company focused on privacy-respecting, security-first t
 - **Offline-First Architecture**: Complete local operation with zero network dependencies
 - **Multi-Vault Support**: Create and manage multiple independent vaults with separate encryption keys
 - **Broad Record Support**: Store credentials, notes, cards, identities, 2FA data, Wi-Fi records, documents, API keys, emergency contacts, and crypto addresses
+- **Quick Access (Windows)**: A global shortcut opens a small search window over any app and copies what you need
+- **Favourites, Tags and Custom Fields**: On every item type, with search and sorting
+- **Trash and Password History**: Deleted items can be restored for 30 days; logins remember their last 10 passwords
+- **Vault Health**: Offline check for weak, common, reused, old and leaked passwords, expiring cards and logins without 2FA
+- **Change the Master Password**: Encrypts the vault and its documents again, safely even if the PC loses power halfway
+- **Emergency Sheet**: A page to print, so you or someone you trust can open the vault if the PC is gone
+- **Protected Memory (Windows)**: Ordinary programs cannot open Faraday to read its memory
+- **Windows Hello (Optional)**: Unlock with face, fingerprint or Windows PIN; off by default
 - **Action PIN Guard (Optional)**: Add an extra unlock step for sensitive actions
 - **Threat Model Panel**: In-app educational tab with local Argon2 timing and metadata-only analysis
 - **Advanced Password Generator**: Cryptographically secure generation with customizable character sets and exclusion rules
 - **Dual Interface**: Full-featured CLI for automation and GUI for interactive use
-- **Modern Desktop App**: PySide6 (Qt) GUI with light and dark themes, a command palette (Ctrl+K) and keyboard shortcuts
-- **Live Two-Factor Codes**: Authenticator codes for stored TOTP secrets
+- **Modern Desktop App**: PySide6 (Qt) GUI with 15 themes, a search palette (Ctrl+K) and keyboard shortcuts
+- **Live Two-Factor Codes**: Authenticator codes on logins and on separate two-factor items
 - **Import and Encrypted Export**: Bitwarden, KeePass and KeePassXC imports; password-protected `.faraday` archives
 - **Recent Vaults Management**: The GUI remembers recently opened vaults
 - **System Tray Integration**: Tray icon with lock, generator and exit
 - **Automatic Locking**: Locks after a configurable idle time, when Windows locks or sleeps, and optionally on minimize
 - **Automatic Snapshots**: An encrypted copy of the previous version is kept before every save
 - **Crash-Safe Saves**: Atomic writes, file locking between windows and the CLI, and rollback on failure
-- **Enterprise-Grade Cryptography**: Argon2id key derivation with configurable security levels and AES-256-GCM authenticated encryption
+- **Strong Cryptography**: Argon2id key derivation with configurable security levels and AES-256-GCM authenticated encryption
 - **Secure File Operations**: Restrictive file permissions and secure deletion capabilities
 
 ## Security Architecture
@@ -141,8 +153,10 @@ Project Faraday implements industry-standard cryptographic primitives:
 ### Prerequisites
 
 - Windows 10/11 (Linux and macOS also work)
-- Python 3.10 or later
+- Python 3.10 or later (3.11 or later for Windows Hello)
 - pip
+
+These are for running from source. The [Windows app](#windows-app) needs neither.
 
 ### Installation Steps
 
@@ -164,16 +178,22 @@ Project Faraday implements industry-standard cryptographic primitives:
 
 ### Windows app
 
-Build a standalone `Faraday.exe` (no Python needed to run it) and install it for your user:
+No Python needed. Each release has two downloads, and both include the app and the command line (`faraday-cli.exe`):
+
+- **`Faraday-<version>-Setup.exe`** installs to `%LOCALAPPDATA%\Programs\Faraday` for your user, without admin
+  rights, and adds a Start Menu shortcut. Run a newer one to upgrade. Uninstall from Windows Settings, Apps.
+- **`Faraday-<version>-portable.zip`** runs from any folder or USB drive. Its settings stay in a `data` folder
+  next to `Faraday.exe`.
+
+The files are not code signed, so Windows SmartScreen may warn the first time: choose **More info**, then **Run anyway**.
+Installing, upgrading and uninstalling never touch your vaults or settings.
+
+To build them yourself (`pip install -r requirements-dev.txt` first; the installer also needs
+[Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1
-powershell -ExecutionPolicy Bypass -File packaging\install.ps1
 ```
-
-The app goes to `%LOCALAPPDATA%\Programs\Faraday` with a Start Menu shortcut (add `-DesktopShortcut`
-for one on the desktop). Run `uninstall.ps1` in that folder to remove it. Installing, upgrading and
-uninstalling never touch your vaults or settings.
 
 ### Optional: Check Dependencies
 
@@ -212,27 +232,28 @@ faraday --vault work/team.vault init
 faraday unlock
 ```
 
-**Add a crypto address:**
+**Add an item:** secrets are asked for, so they stay out of your shell history.
 
 ```bash
-faraday add-crypto "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa" --note "Bitcoin main wallet"
+faraday add credential --site-note GitHub --username alex --tag work
+faraday add credential --site-note Forum --username alex --generate
+faraday add wifi --network-name Home --security-type WPA3 --ask-password
+faraday add document contract.pdf --category Legal
 ```
 
-**Add credentials:**
-
-```bash
-faraday add-credential "username" "password" --note "My bank account"
-```
+`faraday add --help` lists the ten item types, and `faraday add <type> --help` the fields of one.
+`add-credential` and `add-crypto` from earlier versions still work.
 
 `add-credential` takes the password as an argument, where it sits in the shell's history and the process
-list; it is kept for existing scripts. `faraday add --type credential` (below) asks for it instead.
+list; it is kept for existing scripts.
 
-**Add any type of entry.** `--type` names the type and `--field name=value` sets each field, by the
-names in this table (the labels `faraday get` prints are for reading, not for `--field`):
+**Add with the same flags for every type:** `--type` names the type and `--field name=value` sets each field, by
+the names in this table (the labels `faraday get` prints are for reading, not for `--field`). This form always asks
+for all of the type's secrets.
 
 | `--type` | `--field` names | Secrets, in the order they are read |
 | --- | --- | --- |
-| `credential` | `site_note`, `username`, `url`, `notes` | Password |
+| `credential` | `site_note`, `username`, `url`, `notes` | Password, then two-factor secret |
 | `card` | `cardholder_name`, `expiration_month`, `expiration_year`, `billing_zip`, `site_note` | Card number, then CVV |
 | `identity` | `full_name`, `email`, `phone`, `date_of_birth`, `address`, `site_note` | Social Security number |
 | `secure_note` | `title`, `site_note` | Content (the rest of the input) |
@@ -249,12 +270,13 @@ faraday add --type card \
   --field expiration_month=4 --field expiration_year=2030
 ```
 
-`add` never takes a secret as an argument. It asks for each one at a hidden prompt (`Card number:`), in the
+A secret is never taken as an argument. Each one is asked for at a hidden prompt (`Card number:`), in the
 order the table gives; a note's content or backup codes are typed a line at a time and end at an empty
-line. With `--secret-from-stdin` it reads them from standard input instead, as UTF-8: each one-line
+line. With `--secret-from-stdin` they are read from standard input instead, as UTF-8: each one-line
 secret takes one line, an empty line leaves an optional one empty, and a note's content or backup codes
-take the rest of the input, up to its end. Lines left over are refused rather than dropped, and nothing is
-saved. If standard input is a terminal, the hidden prompts are used.
+take the rest of the input, up to its end. The input may end before an optional secret. Lines left over are
+refused rather than dropped, and nothing is saved. If standard input is a terminal, the hidden prompts are used.
+The master password is still asked for; add `--password-stdin` to send it too, as the first line.
 
 ```bash
 printf 'JBSWY3DPEHPK3PXP\ncode-1\ncode-2\n' | faraday add --type two_factor --field service_name=bank --secret-from-stdin
@@ -266,47 +288,47 @@ A document is encrypted from the file you name:
 faraday add --type document --file passport.pdf --field category="ID / Driver License"
 ```
 
-**List all entries:**
+**List and find items:**
 
 ```bash
 faraday list
+faraday list --type credential --tag work
+faraday list --favorites
+faraday list --trash
 ```
 
-**List only crypto entries:**
+**Show an item:** by id, the start of its id, or its exact name. Secrets are hidden unless you ask.
 
 ```bash
-faraday list --type crypto
+faraday get GitHub
+faraday get GitHub --field password
+faraday get GitHub --show
+faraday get contract.pdf --output C:\Temp\contract.pdf
 ```
 
-**List only credential entries:**
+`get` prints the fields of whichever type the item is. A value that runs over several lines (a note, an address) is
+indented under its label. `list` prints one line per item with its title and summary, and never a password, key or
+other secret; for a card it shows the last four digits, as the app does.
+
+**Change, delete and restore:**
 
 ```bash
-faraday list --type credential
+faraday edit GitHub --set username=sam --ask password --favorite
+faraday rm GitHub
+faraday restore-item GitHub
 ```
 
-**Get entry details by ID:**
+**Two-factor codes and vault health:**
 
 ```bash
-faraday get <entry-id>
+faraday totp GitHub
+faraday health
 ```
 
-`get` prints the fields of whichever type the entry is. A card, for example:
-
-```
-Entry ID: 6f1c9d0e-2b6a-4f1e-9a3c-7d5e8b0c1a2d
-Type: card
-Note: travel
-Cardholder name: Ada Lovelace
-Card number: 4111 1111 1111 1111
-Expiry month: 4
-Expiry year: 2030
-CVV: 123
-Billing ZIP: EC1A 1BB
-Created: 2026-11-25 09:12:41.508214
-Modified: 2026-11-25 09:12:41.508214
-```
-
-`list` names every entry by its title and summary (a card reads `Ada Lovelace  ending 1111`). It prints no password, key or other secret; for a card it shows the last four digits, as the app does. A value that runs over several lines (a note, an address) is indented under its label.
+**In scripts:** `list`, `get`, `totp` and `health` take `--json`, with errors on standard error.
+`--password-stdin` reads the master password from the first line of standard input, then one line for each secret
+the command asks for.
+`add --type` reads its secrets the same way, and `--secret-from-stdin` sends only the secrets.
 
 **Generate a password:**
 
@@ -346,7 +368,7 @@ faraday --vault work.vault init
 faraday --vault personal.vault init
 
 # Use work vault
-faraday --vault work.vault add-credential user pass --note "Work account"
+faraday --vault work.vault add credential --site-note "Work account" --username user
 
 # Use personal vault
 faraday --vault personal.vault list
@@ -369,23 +391,34 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 
 - **Lock screen**: pick a recent vault (or browse for one), enter the master password, or create a new vault.
   Key derivation runs in the background, so the window never freezes.
-- **Sidebar**: Overview, All items, the ten entry types with counts, and tools (Generator, Backups,
-  Access log, Threat model), plus Settings and About.
-- **Entries**: a filterable list and a detail pane for every type. Every field has a copy button; secrets
-  stay masked until you reveal them and mask themselves again after a short delay.
-- **Editing**: forms with inline validation. Saving an edit keeps the entry's id and created date.
+- **Home**: favourites, recent changes and a short health summary. Until you set or decline an action PIN, the offer is here.
+- **Sidebar**: Home, Favourites, All items, the item types you use, your tags, Trash, Tools and Settings.
+- **Items**: a list you can filter and sort, and a detail pane for every type. Every field has a copy button;
+  secrets stay masked until you reveal them and mask themselves again after a short delay.
+- **Editing**: forms with inline validation, tags and your own custom fields. Closing with unsaved changes asks
+  first. Logins can hold a two-factor secret
+  (base32 or an `otpauth://` link) and show the live code with a countdown.
+- **Trash**: deleted items stay for 30 days (configurable) and can be restored. **Password history** on a login
+  shows its last 10 passwords.
 - **Documents**: files are encrypted into the vault and can be exported again (integrity-checked).
-- **Command palette (Ctrl+K)**: jump to any item or command. Shift+Enter copies the item's main secret.
+- **Search palette (Ctrl+K)**: jump to any item or command, or copy a secret, two-factor code or username from there.
+- **Quick access (Windows)**: Alt+Shift+Space opens a small search window over any app. Enter copies the password,
+  Ctrl+Enter the two-factor code, Alt+Enter the username. It only copies and never types into other windows.
+  Faraday has to be running; Settings has an option to keep it running when the window is closed.
+- **Windows Hello**: turn it on per vault in Settings, Security. The master password is still asked for every
+  14 days. See [SECURITY.md](SECURITY.md#windows-hello) for what it stores.
+- **Tools**: Generator, Vault health, Backups, Import and export, Access log and Threat model.
 - **Generator**: random passwords (8 to 128 characters) or passphrases (3 to 12 words), also available
   from the lock screen.
-- **Overview**: counts plus health checks (weak or reused passwords, expiring cards, snapshot age).
-- **Backups**: restore an automatic snapshot, or export a verified full backup including attachments.
-- **Themes**: 13 themes (the 11 classic ones from 3.0 such as Spiral, New Vegas and Paper, plus Faraday dark
-  and light) or Match Windows, picked from a preview gallery in Settings. Any theme can take a custom accent colour.
-- **Settings**: auto-lock, clipboard clear and reveal delays, action PIN, theme and accent colour,
-  text size, tray behaviour, lock when Windows locks, and hiding the window from screen capture.
-- **Two-factor codes**: two-factor items with an authenticator secret (base32 or an `otpauth://` link)
-  show the live 6 to 8 digit code with a countdown, like an authenticator app. Ctrl+Shift+C copies it.
+- **Backups**: restore an automatic snapshot, or export a verified full backup including attachments. **Emergency
+  sheet** makes a one-page PDF with where the vault is, how to open it, and empty lines to write the master
+  password on by hand after printing.
+- **Vault health**: weak, reused, old and leaked passwords, and cards about to expire. See
+  [Check for leaked passwords](#check-for-leaked-passwords).
+- **Themes**: 15 themes or Match Windows, picked from a preview gallery in Settings. Any theme can take a custom
+  accent colour.
+- **Settings**: change the master password, auto-lock, clipboard clear and reveal delays, action PIN, Windows Hello, quick access, trash,
+  theme and accent colour, text size, tray behaviour, lock when Windows locks, and hiding Faraday from screen capture.
 - **Import and export**: import from Bitwarden (.json, .csv), KeePass 2 (.xml, .csv), KeePassXC (.csv),
   another Faraday vault or a `.faraday` archive, with a preview and duplicate detection. After importing a
   plain-text export Faraday offers to securely delete it. Export writes one password-protected `.faraday`
@@ -397,11 +430,14 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 
 | Shortcut | Action |
 |---|---|
+| Alt+Shift+Space | Quick access, from any app (Windows, configurable) |
 | Ctrl+K | Search items and commands |
 | Ctrl+N | New item of the current type |
 | F2 | Edit the selected item |
-| Delete | Delete the selected item (when the list has focus) |
-| Ctrl+Shift+C | Copy the selected item's main secret |
+| Delete | Move the selected item to the trash (when the list has focus) |
+| Ctrl+C | Copy the selected item's main secret (when the list has focus) |
+| Ctrl+Shift+C | Copy the selected item's main secret, from anywhere in the window |
+| Shift+Enter, Ctrl+Enter, Alt+Enter | In search and quick access: copy the main secret, two-factor code or username |
 | Ctrl+F | Filter the current list |
 | Ctrl+G | Password generator |
 | Ctrl+, | Settings |
@@ -428,11 +464,11 @@ faraday --vault personal.vault init
 # Enter different password when prompted
 
 # Add entries to work vault
-faraday --vault work.vault add-credential workuser workpass --note "Work email"
-faraday --vault work.vault add-crypto "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb" --note "Work crypto wallet"
+faraday --vault work.vault add credential --site-note "Work email" --username workuser
+faraday --vault work.vault add crypto --address "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb" --site-note "Work wallet"
 
 # Add entries to personal vault
-faraday --vault personal.vault add-credential personaluser personalpass --note "Personal email"
+faraday --vault personal.vault add credential --site-note "Personal email" --username personaluser
 faraday --vault personal.vault list
 ```
 
@@ -455,28 +491,39 @@ faraday generate --length 16 --no-symbols
 faraday generate --length 20 --exclude "0O1lI|"
 ```
 
-### Working with Entries
+### Change the Master Password
+
+In the app: Settings, Security, **Master password**. On the command line:
 
 ```bash
-# List all entries
-faraday list
-
-# List only crypto addresses
-faraday list --type crypto
-
-# List only credentials
-faraday list --type credential
-
-# Get full details of a specific entry
-faraday get <entry-id-from-list>
-
-# Add an entry of any type; its secrets are asked for at hidden prompts
-faraday add --type wifi --field network_name=HomeNet --field security_type=WPA3
-
-# Add entry with note (add-credential takes the password as an argument)
-faraday add-credential "john@example.com" "mypassword123" --note "Email account"
-faraday add-crypto "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh" --note "Bitcoin wallet"
+faraday change-password
 ```
+
+The vault and every document are encrypted again. Until the last step the old password keeps working; after it only
+the new one does. It needs free disk space for a second copy of your documents while it runs.
+
+Earlier automatic snapshots still open with the password they were made with, and restoring one asks for it. If someone may know the old password,
+choose to remove them (`--remove-snapshots`). Full backups and `.faraday` exports you made earlier are not touched, so
+replace or delete those yourself. Windows Hello is turned off for the vault, and you can turn it on again right after.
+
+### Check for Leaked Passwords
+
+Faraday can compare your passwords with the list of leaked ones from [Have I Been Pwned](https://haveibeenpwned.com/Passwords),
+entirely on your PC. It has no network features, so you download the list yourself with the
+[official downloader](https://github.com/HaveIBeenPwned/PwnedPasswordsDownloader), which needs the .NET SDK:
+
+```bash
+haveibeenpwned-downloader pwnedpasswords --single
+```
+
+The result is one text file, `pwnedpasswords.txt`, of about 92 GB (December 2026). Then choose it in Tools, Vault health, or run:
+
+```bash
+faraday health --breach-file pwnedpasswords.txt
+```
+
+It has to be the SHA-1 edition, ordered by hash and complete. Faraday refuses other files and stops if it finds a gap, because
+that could hide a leak.
 
 ## Vault Format
 
@@ -490,8 +537,10 @@ Vault files are encrypted and stored locally. The format is versioned; see the [
   different default folder. Keep vaults out of source folders so tools like `git clean` can never touch them.
 - **Automatic snapshots**: `<vault>.backups/` next to each vault
 - **Attachments**: `<vault>.attachments/` next to each vault (encrypted)
-- **Settings, recent vaults, action PIN, access log**: `%LOCALAPPDATA%\FaradayVault\` on Windows
-  (`~/.config/FaradayVault/` elsewhere). Set `FARADAY_APPDATA` to use a different folder.
+- **Settings, recent vaults, action PIN, access log, diagnostic log**: `%LOCALAPPDATA%\FaradayVault\` on Windows
+  (`~/.config/FaradayVault/` elsewhere), or the `data` folder next to the exe in the portable version. Set `FARADAY_APPDATA` to use a different folder.
+- **Diagnostic log**: `faraday.log` in the same folder (About > Open log folder). It helps find out why the app
+  misbehaved, and holds no vault names, paths, item titles or secrets.
 - **Default CLI vault**: `Documents\Faraday\faraday.vault` (if no `--vault` flag is used; a bare
   `--vault name.vault` means that file in the folder you run from if it exists there, otherwise in the
   vaults folder)
@@ -558,7 +607,9 @@ tool). Lock and unlock again to load the current file. Nothing was lost; earlier
 ```
 faraday/
 |-- __main__.py          # Entry point (CLI and `gui`)
-|-- cli.py               # Command-line interface
+|-- cli.py, cli_items.py # Command-line interface
+|-- health.py, breach.py, quick_unlock.py  # Vault health and leaked-password checks, Windows Hello unlock
+|-- process_guard.py     # Keeps other programs out of Faraday's memory (Windows)
 |-- paths.py, settings.py, recent.py, pin.py, threat_model.py, access_log.py, totp.py
 |-- generator/           # Password and passphrase generator (+ EFF wordlist)
 |-- models/              # Entry models and schema.py (field specs for every type)
@@ -566,10 +617,11 @@ faraday/
 |-- transfer/            # Importers (Bitwarden, KeePass) and encrypted .faraday archives
 |-- qt/                  # PySide6 desktop app
 |   |-- app.py, main_window.py, context.py, theme.py, icons.py
-|   |-- services/        # VaultService, clipboard, idle lock, PIN guard, workers
-|   |-- views/           # unlock, shell, entries, palette and the tool pages
+|   |-- design/          # tokens, motion and painted components
+|   |-- services/        # VaultService, clipboard, idle lock, PIN guard, hotkey, workers
+|   |-- views/           # unlock, shell, items, quick access, palette and the tool pages
 |   `-- widgets/         # shared widgets and dialogs
-packaging/               # PyInstaller spec, icon, build and install scripts
+packaging/               # PyInstaller spec, Inno Setup script, icon and build script
 tests/                   # pytest suite (core and offscreen GUI tests)
 ```
 
@@ -617,7 +669,7 @@ This software is provided "as-is" without warranty of any kind. Users are respon
 - [SECURITY.md](SECURITY.md): security model, threat model and data safety
 - [CHANGELOG.md](CHANGELOG.md): release history
 - [Vault file format](docs/vault-format.md): technical specification of vaults and `.faraday` archives
-- [Credits](docs/credits.md): third-party icons and wordlist
+- [Credits](docs/credits.md): third-party icons, fonts and wordlist
 - [All documentation](docs/README.md)
 
 ## Support

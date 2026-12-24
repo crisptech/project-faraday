@@ -13,7 +13,8 @@ from PySide6.QtWidgets import (
 from ...generator.password import MAX_LENGTH, MIN_LENGTH, PassphraseGenerator, PasswordGenerator
 from .. import theme
 from ..context import Page, page_layout
-from ..widgets.common import Card, StrengthMeter, set_button_icon, alive, button, label
+from ..design.components import page_header
+from ..widgets.common import Card, StrengthMeter, set_button_icon, button, label
 from ..widgets.dialogs import FaradayDialog
 
 DEFAULT_LENGTH = 20
@@ -21,7 +22,7 @@ DEFAULT_WORDS = 5
 SEPARATORS = (("Hyphen  ( - )", "-"), ("Space", " "), ("Period  ( . )", "."), ("Underscore  ( _ )", "_"))
 
 
-def _slider_with_spin(low: int, high: int, value: int, on_change):
+def _slider_with_spin(name: str, low: int, high: int, value: int, on_change):
     """A slider and spin box kept in sync. Returns (layout, slider, spin)."""
     row = QHBoxLayout()
     row.setSpacing(theme.SPACE["md"])
@@ -31,7 +32,9 @@ def _slider_with_spin(low: int, high: int, value: int, on_change):
     spin = QSpinBox()
     spin.setRange(low, high)
     spin.setValue(value)
-    spin.setFixedWidth(72)
+    spin.setFixedWidth(theme.font_px(72))
+    slider.setAccessibleName(name)
+    spin.setAccessibleName(name)
     spin.setButtonSymbols(QSpinBox.NoButtons)  # the slider is the stepper
     spin.setAlignment(Qt.AlignCenter)
     slider.valueChanged.connect(spin.setValue)
@@ -107,7 +110,7 @@ class GeneratorPanel(QWidget):
         length_row = QHBoxLayout()
         length_row.addWidget(_option_label("Length"))
         slider_row, self.length_slider, self.length = _slider_with_spin(
-            MIN_LENGTH, MAX_LENGTH, DEFAULT_LENGTH, self.regenerate)
+            "Length", MIN_LENGTH, MAX_LENGTH, DEFAULT_LENGTH, self.regenerate)
         length_row.addLayout(slider_row, 1)
         self.password_opts.layout_.addLayout(length_row)
         grid = QGridLayout()
@@ -116,7 +119,7 @@ class GeneratorPanel(QWidget):
         self.lower = QCheckBox("Lowercase (a-z)")
         self.upper = QCheckBox("Uppercase (A-Z)")
         self.digits = QCheckBox("Digits (0-9)")
-        self.symbols = QCheckBox("Symbols (!@#$%)")
+        self.symbols = QCheckBox("Symbols (such as !@#$%)")
         self.classes = (self.lower, self.upper, self.digits, self.symbols)
         for i, box in enumerate(self.classes):
             box.setChecked(True)
@@ -135,12 +138,13 @@ class GeneratorPanel(QWidget):
         words_row = QHBoxLayout()
         words_row.addWidget(_option_label("Words"))
         slider_row, self.words_slider, self.words = _slider_with_spin(
-            PassphraseGenerator.MIN_WORDS, PassphraseGenerator.MAX_WORDS, DEFAULT_WORDS, self.regenerate)
+            "Words", PassphraseGenerator.MIN_WORDS, PassphraseGenerator.MAX_WORDS, DEFAULT_WORDS, self.regenerate)
         words_row.addLayout(slider_row, 1)
         self.phrase_opts.layout_.addLayout(words_row)
         sep_row = QHBoxLayout()
         sep_row.addWidget(_option_label("Separator"))
         self.separator = QComboBox()
+        self.separator.setAccessibleName("Separator")
         for text, value in SEPARATORS:
             self.separator.addItem(text, value)
         self.separator.setMinimumWidth(180)
@@ -148,7 +152,7 @@ class GeneratorPanel(QWidget):
         sep_row.addWidget(self.separator)
         sep_row.addStretch(1)
         self.phrase_opts.layout_.addLayout(sep_row)
-        self.capitalize = QCheckBox("Capitalize words")
+        self.capitalize = QCheckBox("Capitalise words")
         self.capitalize.setChecked(True)
         self.add_number = QCheckBox("Add a number")
         self.add_number.setChecked(True)
@@ -163,7 +167,7 @@ class GeneratorPanel(QWidget):
 
         self._style_modes()
         self._style_output()
-        theme.bus.theme_changed.connect(lambda: alive(self) and self._style_output())
+        theme.follow(self, GeneratorPanel._style_output)
         self.regenerate()
 
     # ---------------------------------------------------------------- state
@@ -249,11 +253,11 @@ class GeneratorPage(Page):
         col = QVBoxLayout(content)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["xl"])
-        head = QVBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(label("Generator", "title"))
-        head.addWidget(label("Make a strong random password or an easy to type passphrase. "
-                             "Nothing is saved until you paste it somewhere.", "muted", wrap=True))
+        head, _ = page_header(
+            "Password generator",
+            "Make a strong random password or an easy to type passphrase. "
+            "It is not saved in your vault.",
+            back=("Tools", lambda: ctx.navigate("tools")))
         col.addLayout(head)
         self.panel = GeneratorPanel(ctx)
         col.addWidget(self.panel)

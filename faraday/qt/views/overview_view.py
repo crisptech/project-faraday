@@ -1,104 +1,42 @@
-"""
-Overview: item counts per type, recently changed items, a vault health check
-and quick actions. Health checks read secrets only to measure them; no secret
-value is ever placed in a widget or kept after on_show() returns.
-"""
+"""Home: favourites with one-click copying, recently changed items and a short health summary."""
 
-import hashlib
-from datetime import date, datetime, timezone
-from typing import Optional
+from datetime import datetime
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QBoxLayout, QDialog, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from ...generator.password import estimate_entropy
+from ... import pin
 from ...models.schema import REGISTRY
 from .. import theme
-from ..context import Page, page_layout
-from ..widgets.common import Card, IconLabel, alive, button, divider, label
+from ..context import PAGE_MARGINS, Page, page_layout
+from ..design.components import Avatar, Clickable, ElidedLabel, page_header
+from ..design.tokens import PAGE
+from ..formats import plural, relative
+from ..services import actions
+from ..services.workers import run_async
+from ..widgets.common import Card, EmptyState, IconLabel, alive, button, clear_layout, divider, label
+from ..widgets.dialogs import SetPinDialog, message
+from .new_item import new_item_menu
 
-WEAK_BITS = 50          # below this a password counts as weak in the health check
-EXPIRY_WARN_DAYS = 60   # cards expiring within this many days are flagged
 RECENT_COUNT = 6
-STAT_COLUMNS = 5
+FAVOURITE_COLUMNS = 4
+FAVOURITE_MAX = 8
 
+# kind: (wording for one, wording for more, icon, colour role)
+HEALTH_LINES = {
+    "breached": ("leaked password", "leaked passwords", "siren", "danger"),
+    "weak": ("weak password", "weak passwords", "circle-alert", "danger"),
+    "reused": ("item with a reused password", "items share a password", "triangle-alert", "warning"),
+    "expired": ("expired card", "expired cards", "triangle-alert", "danger"),
+    "expiring": ("card expires soon", "cards expire soon", "clock", "warning"),
+    "old": ("password over a year old", "passwords over a year old", "clock", "text_muted"),
+}
 
-# ---------------------------------------------------------------- helpers
-
-def plural(count: int, singular: str, many: Optional[str] = None) -> str:
-    return f"{count} {singular if count == 1 else (many or singular + 's')}"
-
-
-def ago(when: Optional[datetime]) -> str:
-    """Relative age of a UTC timestamp (naive values are treated as UTC)."""
-    if when is None:
-        return ""
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
-    seconds = max(0, (datetime.now(timezone.utc) - when).total_seconds())
-    if seconds < 60:
-        return "just now"
-    for size, unit in ((365 * 86400, "year"), (30 * 86400, "month"), (86400, "day"),
-                       (3600, "hour"), (60, "minute")):
-        if seconds >= size:
-            return plural(int(seconds // size), unit) + " ago"
-    return "just now"
-
-
-def clear_layout(layout) -> None:
-    """Remove and delete everything in a layout."""
-    while layout.count():
-        item = layout.takeAt(0)
-        widget = item.widget()
-        if widget is not None:
-            widget.hide()
-            widget.deleteLater()
-        elif item.layout() is not None:
-            clear_layout(item.layout())
-
-
-def header(title: str, subtitle: str):
-    col = QVBoxLayout()
-    col.setSpacing(4)
-    col.addWidget(label(title, "title"))
-    sub = label(subtitle, "muted", wrap=True)
-    col.addWidget(sub)
-    return col, sub
-
-
-class Clickable(QFrame):
-    """A frame that acts like a button: click, Enter or Space emits ``activated``."""
-
-    activated = Signal()
-
-    def __init__(self, object_name: str, accessible: str = "", parent=None):
-        super().__init__(parent)
-        self.setObjectName(object_name)
-        self.setAttribute(Qt.WA_Hover)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setFocusPolicy(Qt.TabFocus)
-        if accessible:
-            self.setAccessibleName(accessible)
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
-            self.activated.emit()
-            return
-        super().mouseReleaseEvent(event)
-
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-            self.activated.emit()
-            return
-        super().keyPressEvent(event)
-
-
-# ---------------------------------------------------------------- page
 
 class OverviewPage(Page):
     key = "overview"
-    title = "Overview"
-    icon = "layout-grid"
+    title = "Home"
+    icon = "house"
     needs_vault = True
 
     def __init__(self, ctx, parent=None):
@@ -106,65 +44,126 @@ class OverviewPage(Page):
         content = QWidget()
         col = QVBoxLayout(content)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(theme.SPACE["xl"])
+        col.setSpacing(28)
 
-        head, self.subtitle = header("Overview", "")
+        self.new = new = button("New item", "primary", "plus")
+        new.clicked.connect(lambda: new_item_menu(ctx, new))
+        head, self.subtitle = page_header(
+            "Home", "", button("Generate", "", "wand-sparkles", lambda: ctx.navigate("generator")), new)
         col.addLayout(head)
 
-        # Quick actions
-        actions = QHBoxLayout()
-        actions.setSpacing(theme.SPACE["sm"])
-        actions.addWidget(button("New login", "primary", "plus", lambda: self.ctx.navigate("credential")))
-        actions.addWidget(button("Generator", "", "wand-sparkles", lambda: self.ctx.navigate("generator")))
-        actions.addWidget(button("Export backup", "", "download", lambda: self.ctx.navigate("backups")))
-        actions.addStretch(1)
-        col.addLayout(actions)
+        add, bring = button("New item", "primary", "plus"), QWidget()
+        add.clicked.connect(lambda: new_item_menu(ctx, add))
+        row = QHBoxLayout(bring)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(theme.SPACE["sm"])
+        row.addWidget(add)
+        row.addWidget(button("Import passwords", "", "upload", lambda: ctx.navigate("transfer")))
+        self.empty = EmptyState("vault", "Nothing in here yet",
+                                "Add your first item, or bring everything over from your browser or another "
+                                "password manager.", bring)
+        self.empty.setMinimumHeight(360)
+        col.addWidget(self.empty)
 
-        # Stat cards, one per type
+        self.filled = QWidget()
+        inner = QVBoxLayout(self.filled)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(28)
+        self.pin_offer = self._build_pin_offer()
+        inner.addWidget(self.pin_offer)
+        favourites = QVBoxLayout()
+        favourites.setSpacing(theme.SPACE["md"])
+        fav_head = QHBoxLayout()
+        fav_head.addWidget(label("Favourites", "heading"))
+        fav_head.addStretch(1)
+        self.all_favourites = button("Show all", "link", on_click=lambda: ctx.navigate("favorites"))
+        fav_head.addWidget(self.all_favourites)
+        favourites.addLayout(fav_head)
         self.grid = QGridLayout()
-        self.grid.setHorizontalSpacing(theme.SPACE["md"])
-        self.grid.setVerticalSpacing(theme.SPACE["md"])
-        for c in range(STAT_COLUMNS):
-            self.grid.setColumnStretch(c, 1)
-        col.addLayout(self.grid)
+        self.grid.setSpacing(theme.SPACE["md"])
+        self.tiles, self.columns = [], 0
+        favourites.addLayout(self.grid)
+        self.no_favourites = label("Star the items you use most and they wait for you here, one click from copying.",
+                                   "muted", wrap=True)
+        favourites.addWidget(self.no_favourites)
+        inner.addLayout(favourites)
 
-        # Recently changed + health, side by side
-        lower = QHBoxLayout()
-        lower.setSpacing(theme.SPACE["lg"])
-        recent = Card(margins=18, spacing=6)
-        recent.layout_.addWidget(label("Recently changed", "heading"))
-        recent.layout_.addSpacing(4)
+        self.lower = lower = QBoxLayout(QBoxLayout.LeftToRight)
+        lower.setSpacing(36)
+        recent = QVBoxLayout()
+        recent.setSpacing(6)
+        recent.addWidget(label("Recently changed", "heading"))
         self.recent_rows = QVBoxLayout()
-        self.recent_rows.setSpacing(2)
-        recent.layout_.addLayout(self.recent_rows)
-        recent.layout_.addStretch(1)
-        lower.addWidget(recent, 1)
-
-        health = Card(margins=18, spacing=6)
-        health.layout_.addWidget(label("Health", "heading"))
-        self.health_summary = label("", "small", wrap=True)
-        health.layout_.addWidget(self.health_summary)
-        health.layout_.addSpacing(4)
+        self.recent_rows.setSpacing(0)
+        recent.addLayout(self.recent_rows)
+        recent.addStretch(1)
+        lower.addLayout(recent, 1)
+        self.health_card = card = Card(margins=18, spacing=12)
+        card.layout_.addWidget(label("Vault health", "heading"))
         self.health_rows = QVBoxLayout()
-        self.health_rows.setSpacing(theme.SPACE["sm"])
-        health.layout_.addLayout(self.health_rows)
-        health.layout_.addStretch(1)
-        lower.addWidget(health, 1)
-        col.addLayout(lower)
+        self.health_rows.setSpacing(10)
+        card.layout_.addLayout(self.health_rows)
+        card.layout_.addSpacing(2)
+        self.review = button("Review", "", on_click=lambda: ctx.navigate("health"))
+        card.layout_.addWidget(self.review, 0, Qt.AlignLeft)
+        lower.addWidget(card, 0, Qt.AlignTop)
+        inner.addLayout(lower)
+        col.addWidget(self.filled)
         col.addStretch(1)
 
-        page_layout(self, content)
-        self._apply_local_style()
-        theme.bus.theme_changed.connect(lambda: alive(self) and self._apply_local_style())
-        self.ctx.service.entriesChanged.connect(self._entries_changed)
+        page_layout(self, content, 1000)
+        ctx.service.entriesChanged.connect(self._entries_changed)
 
-    def _apply_local_style(self):
-        p = theme.current()
-        self.setStyleSheet(
-            f"QFrame#StatCard:hover, QFrame#StatCard:focus {{ border: 1px solid {p.accent}; }}"
-            f"QFrame#ClickRow {{ border-radius: {theme.RADIUS['sm']}px; background: transparent; }}"
-            f"QFrame#ClickRow:hover, QFrame#ClickRow:focus {{ background: {p.hover}; }}"
-        )
+    def _build_pin_offer(self) -> Card:
+        """Offered once, here, where it interrupts nothing."""
+        card = Card("soft", margins=14, spacing=0)
+        row = QHBoxLayout()
+        row.setSpacing(theme.SPACE["md"])
+        row.addWidget(IconLabel("lock", 18, "accent_text"))
+        row.addWidget(label("Add a short PIN and nobody at your unlocked PC can copy a password in one click.", wrap=True), 1)
+        row.addWidget(button("Not now", "ghost", on_click=self._decline_pin))
+        row.addWidget(button("Set a PIN", on_click=self._set_pin))
+        card.layout_.addLayout(row)
+        return card
+
+    def _decline_pin(self):
+        pin.mark_offer_shown()
+        self.pin_offer.hide()
+
+    def _set_pin(self):
+        dialog = SetPinDialog(self.window())
+        if dialog.exec() != QDialog.Accepted or not dialog.pin:
+            return
+        code, dialog.pin = dialog.pin, None
+
+        def saved(_=None):
+            self.ctx.toast("PIN set. Change it any time in Settings")
+            if alive(self):
+                self._decline_pin()
+        run_async(lambda: pin.set_pin(code), saved,
+                  lambda e: message(self.ctx.window, "Could not save the PIN", str(e), "error"))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange()
+
+    def _arrange(self):
+        """Fewer favourites side by side, and health under the recent items, when there is less room."""
+        width = min(PAGE, self.width() - PAGE_MARGINS[0] - PAGE_MARGINS[2] - 10)  # 10 for a scroll bar
+        narrow = width < theme.font_px(640)
+        self.lower.setDirection(QBoxLayout.TopToBottom if narrow else QBoxLayout.LeftToRight)
+        self.health_card.setMinimumWidth(0 if narrow else theme.font_px(290))
+        self.health_card.setMaximumWidth(16777215 if narrow else theme.font_px(290))
+        gap = theme.SPACE["md"]
+        need = max((t.minimumSizeHint().width() for t in self.tiles), default=1)
+        columns = max(1, min(FAVOURITE_COLUMNS, (width + gap) // (need + gap)))
+        if columns == self.columns and self.grid.count() == len(self.tiles):
+            return
+        self.columns = columns
+        for i, tile in enumerate(self.tiles):
+            self.grid.addWidget(tile, i // columns, i % columns)  # moves a tile that is already in the grid
+        for c in range(FAVOURITE_COLUMNS):
+            self.grid.setColumnStretch(c, 1 if c < columns else 0)
 
     def _entries_changed(self):
         if alive(self) and self.isVisible():
@@ -174,158 +173,106 @@ class OverviewPage(Page):
 
     def on_show(self, entry_id=None):
         svc = self.ctx.service
-        counts = svc.counts()
-        total = sum(counts.values())
-        name = svc.vault_name() or "This vault"
-        self.subtitle.setText(f"{name} holds {plural(total, 'item')}." if total
-                              else f"{name} is empty. Add your first item to get started.")
-        self._fill_stats(counts)
-        self._fill_recent()
-        self._fill_health()
-
-    def _fill_stats(self, counts):
-        clear_layout(self.grid)
-        for i, (type_id, spec) in enumerate(REGISTRY.items()):
-            card = Clickable("StatCard", f"{spec.plural}: {counts.get(type_id, 0)}")
-            card.setProperty("card", "true")
-            box = QVBoxLayout(card)
-            box.setContentsMargins(14, 12, 14, 12)
-            box.setSpacing(2)
-            top = QHBoxLayout()
-            top.addWidget(IconLabel(spec.icon, 20, "accent"))
-            top.addStretch(1)
-            top.addWidget(IconLabel("chevron-right", 14, "text_muted"))
-            box.addLayout(top)
-            box.addSpacing(6)
-            box.addWidget(label(str(counts.get(type_id, 0)), "title"))
-            name = label(spec.plural, "muted")
-            name.setToolTip(spec.description)
-            name.setMinimumWidth(1)  # let the grid give every column the same width
-            box.addWidget(name)
-            card.activated.connect(lambda t=type_id: self.ctx.navigate(t))
-            self.grid.addWidget(card, i // STAT_COLUMNS, i % STAT_COLUMNS)
-
-    def _fill_recent(self):
-        clear_layout(self.recent_rows)
-        rows = [r for r in self.ctx.service.summaries() if not r.opaque and r.type_id in REGISTRY]
-        epoch = datetime.min
-        rows.sort(key=lambda r: (r.modified or epoch), reverse=True)
-        if not rows:
-            self.recent_rows.addWidget(label("Nothing here yet. Items you add or edit show up here.",
-                                             "muted", wrap=True))
+        if not svc.is_unlocked:
             return
-        for r in rows[:RECENT_COUNT]:
+        rows = svc.summaries()
+        backups = svc.backups()
+        snapshot = f" Last snapshot {relative(backups[0].created)}." if backups else ""
+        self.subtitle.setText(f"{plural(len(rows), 'item')}.{snapshot}" if rows else "")
+        self.subtitle.setVisible(bool(rows))
+        self.empty.setVisible(not rows)
+        self.filled.setVisible(bool(rows))
+        self.new.setVisible(bool(rows))  # an empty vault has its own, in the middle of the page
+        self.pin_offer.setVisible(not pin.offer_shown() and not pin.pin_enabled())
+        self._fill_favourites([r for r in rows if r.favorite])
+        self._fill_recent([r for r in rows if not r.opaque])
+        self._fill_health(bool(backups))
+
+    def _fill_favourites(self, rows):
+        clear_layout(self.grid)
+        self.no_favourites.setVisible(not rows)
+        self.all_favourites.setVisible(len(rows) > FAVOURITE_MAX)
+        self.tiles = [self._tile(row) for row in rows[:FAVOURITE_MAX]]
+        for tile in self.tiles:
+            for b in tile.findChildren(QPushButton):
+                b.ensurePolished()  # so its real width is known before it is first shown
+        self._arrange()
+
+    def _tile(self, row) -> QWidget:
+        spec = REGISTRY[row.type_id]
+        tile = Card(margins=0, spacing=2)
+        tile.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        top = Clickable(f"{spec.label}: {row.title}")
+        line = QHBoxLayout(top)
+        line.setContentsMargins(14, 12, 10, 8)
+        line.setSpacing(12)
+        line.addWidget(Avatar(row.title))
+        text = QVBoxLayout()
+        text.setSpacing(0)
+        text.addWidget(ElidedLabel(row.title, "strong"))
+        text.addWidget(ElidedLabel(row.subtitle or spec.label, "small"))
+        line.addLayout(text, 1)
+        top.activated.connect(lambda: self.ctx.navigate(row.type_id, row.entry_id))
+        tile.layout_.addWidget(top)
+
+        quick = QHBoxLayout()
+        quick.setContentsMargins(14, 0, 8, 8)
+        quick.setSpacing(0)
+        copies = []
+        for key in dict.fromkeys((spec.primary_secret, spec.primary_copy)):
+            if key:
+                name = spec.field(key).label
+                copies.append((name.split(" ")[-1].capitalize() if len(name) > 10 else name, name,
+                               lambda k=key: actions.copy_field(self.ctx, self, row.entry_id, k)))
+        if row.has_totp:
+            copies.append(("2FA", "2FA code", lambda: actions.copy_code(self.ctx, self, row.entry_id)))
+        if copies:
+            quick.addWidget(IconLabel("copy", 14, "text_muted"))
+            quick.addSpacing(2)
+        for short, name, run in copies[:3]:
+            b = button(short, "quick", on_click=run, tooltip=f"Copy {name if name.isupper() else name.lower()}")
+            b.setAccessibleName(f"Copy {name.lower()} of {row.title}")
+            quick.addWidget(b)
+        quick.addStretch(1)
+        tile.layout_.addLayout(quick)
+        return tile
+
+    def _fill_recent(self, rows):
+        clear_layout(self.recent_rows)
+        rows = sorted(rows, key=lambda r: r.modified or datetime.min, reverse=True)
+        for i, r in enumerate(rows[:RECENT_COUNT]):
+            if i:
+                self.recent_rows.addWidget(divider())
             spec = REGISTRY[r.type_id]
-            row = Clickable("ClickRow", f"{spec.label}: {r.title}")
+            row = Clickable(f"{spec.label}: {r.title}")
+            row.setFixedHeight(theme.list_row() - 4)
             line = QHBoxLayout(row)
-            line.setContentsMargins(8, 7, 8, 7)
-            line.setSpacing(theme.SPACE["md"])
-            line.addWidget(IconLabel(spec.icon, 18, "text_muted"))
-            text = QVBoxLayout()
-            text.setSpacing(0)
-            title = label(r.title or spec.label)
-            title.setMinimumWidth(10)
-            text.addWidget(title)
-            if r.subtitle:
-                sub = label(r.subtitle, "small")
-                sub.setMinimumWidth(10)
-                text.addWidget(sub)
-            line.addLayout(text, 1)
-            line.addWidget(label(ago(r.modified), "small"), 0, Qt.AlignVCenter)
+            line.setContentsMargins(6, 0, 6, 0)
+            line.setSpacing(12)
+            line.addWidget(Avatar(r.title, 32))
+            line.addWidget(ElidedLabel(r.title, "value"), 3)
+            line.addWidget(ElidedLabel(spec.label, "muted"), 2)
+            line.addWidget(label(relative(r.modified), "muted"))
             row.activated.connect(lambda t=r.type_id, e=r.entry_id: self.ctx.navigate(t, e))
             self.recent_rows.addWidget(row)
 
-    # ---------------------------------------------------------------- health
-
-    def _password_health(self):
-        """(weak, reused, total) over login and Wi-Fi passwords. Values are measured, never kept."""
-        weak = total = 0
-        seen = {}
-        for type_id in ("credential", "wifi"):
-            for entry in self.ctx.service.entries(type_id):
-                value = getattr(entry, "password", "") or ""
-                if not value:
-                    continue
-                total += 1
-                if estimate_entropy(value) < WEAK_BITS:
-                    weak += 1
-                digest = hashlib.sha256(value.encode("utf-8")).digest()
-                seen[digest] = seen.get(digest, 0) + 1
-        reused = sum(n for n in seen.values() if n > 1)
-        seen.clear()
-        return weak, reused, total
-
-    def _card_health(self):
-        """(expired, expiring soon, total). A card is valid through the end of its expiry month."""
-        today = date.today()
-        expired = expiring = total = 0
-        for card in self.ctx.service.entries("card"):
-            try:
-                month, year = int(card.expiration_month), int(card.expiration_year)
-            except (TypeError, ValueError):
-                continue
-            if not 1 <= month <= 12:
-                continue
-            total += 1
-            first_invalid = date(year + month // 12, month % 12 + 1, 1)
-            if today >= first_invalid:
-                expired += 1
-            elif (first_invalid - today).days <= EXPIRY_WARN_DAYS:
-                expiring += 1
-        return expired, expiring, total
-
-    def _fill_health(self):
+    def _fill_health(self, has_backups: bool):
         clear_layout(self.health_rows)
-        issues = 0
+        report = self.ctx.service.health()
+        for kind, (one, many, icon_name, role) in HEALTH_LINES.items():
+            count = len(report.of(kind))
+            if count:
+                self._health_line(icon_name, role, plural(count, one, many))
+        if not report.problem_count:
+            self._health_line("circle-check", "success", "Nothing to fix" if report.passwords or report.cards
+                              else "No passwords or cards to check yet")
+        self._health_line(*(("circle-check", "success", "Snapshots are being kept") if has_backups else
+                            ("info", "text_muted", "A snapshot is taken before your next change")))
+        self.review.setText(f"Review {plural(report.problem_count, 'item')}" if report.problem_count else "Open health")
 
-        weak, reused, pw_total = self._password_health()
-        if weak:
-            issues += 1
-            self._health_row(False, f"{plural(weak, 'weak password')} (under {WEAK_BITS} bits)",
-                             "Review", "credential")
-        else:
-            self._health_row(True, "No weak passwords" if pw_total else "No passwords to check yet")
-        if reused:
-            issues += 1
-            self._health_row(False, f"{plural(reused, 'item')} share a password with another item",
-                             "Review", "credential")
-        else:
-            self._health_row(True, "No reused passwords")
-
-        expired, expiring, card_total = self._card_health()
-        if expired or expiring:
-            issues += 1
-            parts = []
-            if expired:
-                parts.append(f"{plural(expired, 'card')} expired")
-            if expiring:
-                parts.append(f"{plural(expiring, 'card')} expiring within {EXPIRY_WARN_DAYS} days")
-            self._health_row(False, ", ".join(parts), "View cards", "card")
-        else:
-            self._health_row(True, "No cards expired or expiring soon" if card_total else "No cards stored")
-
-        backups = self.ctx.service.backups()
-        if backups:
-            self._health_row(True, f"{plural(len(backups), 'automatic snapshot')}, newest {ago(backups[0].created)}",
-                             "Backups", "backups")
-        else:
-            self._health_row(False, "No snapshots yet. One is taken before every change.",
-                             "Backups", "backups")
-
-        self.health_summary.setText("Everything looks good." if not issues
-                                    else f"{plural(issues, 'thing')} worth a look.")
-
-    def _health_row(self, ok: bool, text: str, action: Optional[str] = None, target: Optional[str] = None):
-        row = QWidget()
-        line = QHBoxLayout(row)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(theme.SPACE["md"])
-        line.addWidget(IconLabel("circle-check" if ok else "triangle-alert", 18,
-                                 "success" if ok else "warning"), 0, Qt.AlignTop)
-        line.addWidget(label(text, wrap=True), 1)
-        if action and target:
-            b = button(action, "link", on_click=lambda: self.ctx.navigate(target))
-            line.addWidget(b, 0, Qt.AlignVCenter)
-        if self.health_rows.count():
-            self.health_rows.addWidget(divider())
-        self.health_rows.addWidget(row)
+    def _health_line(self, icon_name: str, role: str, text: str):
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addWidget(IconLabel(icon_name, 16, role), 0, Qt.AlignTop)
+        row.addWidget(label(text, wrap=True), 1)
+        self.health_rows.addLayout(row)

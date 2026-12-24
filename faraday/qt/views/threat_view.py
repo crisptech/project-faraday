@@ -11,19 +11,17 @@ from PySide6.QtWidgets import (
 )
 
 from ... import threat_model
-from ...generator.password import estimate_entropy
+from ...generator.password import STRENGTHS, estimate_entropy
 from ...vault.crypto import ARGON2_MEMORY_COST, ARGON2_PARALLELISM, ARGON2_TIME_COST
 from .. import theme
 from ..context import Page, page_layout
+from ..design.components import page_header
+from ..formats import plural
 from ..services.workers import run_async
 from ..widgets.common import Banner, Card, IconLabel, alive, button, label
 
-BUCKETS = (  # (label, lower bound in bits, colour role)
-    ("Weak", 0, "danger"),
-    ("Fair", 40, "warning"),
-    ("Strong", 60, "success"),
-    ("Very strong", 80, "accent"),
-)
+# (label, lower bound in bits, colour role)
+BUCKETS = tuple((*strength, role) for strength, role in zip(STRENGTHS, ("danger", "warning", "success", "accent")))
 PROTECTS = (
     "Someone copying your vault file: without the master password it is AES-256-GCM ciphertext.",
     "Offline guessing: every guess costs a full Argon2id derivation with this vault's settings.",
@@ -32,6 +30,7 @@ PROTECTS = (
 )
 DOES_NOT = (
     "Malware or a keylogger on this PC while the vault is unlocked.",
+    "Someone who can pass Windows Hello on this PC, if you turned it on for a vault.",
     "A weak or reused master password. Argon2id slows guessing, it cannot make a guessable "
     "password safe.",
     "Secrets held in memory while unlocked. Python cannot reliably wipe them, so lock the vault "
@@ -43,9 +42,8 @@ def _section(icon_name: str, title: str, subtitle: str = "") -> Card:
     card = Card(margins=20, spacing=12)
     head = QHBoxLayout()
     head.setSpacing(10)
-    head.addWidget(IconLabel(icon_name, 20, "accent"))
-    head.addWidget(label(title, "heading"))
-    head.addStretch(1)
+    head.addWidget(IconLabel(icon_name, 20, "accent_text"))
+    head.addWidget(label(title, "heading", wrap=True), 1)
     card.layout_.addLayout(head)
     if subtitle:
         card.layout_.addWidget(label(subtitle, "small", wrap=True))
@@ -89,11 +87,8 @@ class ThreatPage(Page):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["xl"])
 
-        head = QVBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(label("Threat model", "title"))
-        head.addWidget(label("What stands between your secrets and someone who gets hold of the vault file.",
-                             "muted", wrap=True))
+        head, _ = page_header(
+            "Threat model", "What stands between your secrets and someone who gets hold of the vault file.", back=("Tools", lambda: ctx.navigate("tools")))
         col.addLayout(head)
 
         # Key derivation settings
@@ -108,7 +103,7 @@ class ThreatPage(Page):
         # Offline guessing estimate
         guess = _section("clock", "Offline guessing estimate",
                          "How long it would take to try every possible password of a given strength, "
-                         "with this vault's settings. Hover a column heading for what it assumes.")
+                         "with this vault's settings. In the table, hover a column heading for what it assumes.")
         measure_row = QHBoxLayout()
         measure_row.setSpacing(theme.SPACE["md"])
         self.measure_button = button("Measure this PC", "primary", "monitor", self._measure)
@@ -198,7 +193,7 @@ class ThreatPage(Page):
         col.addWidget(Banner(threat_model.DISCLAIMER, "info", "info"))
         col.addStretch(1)
         page_layout(self, content, max_width=960)
-        theme.bus.theme_changed.connect(lambda: alive(self) and self._fill_distribution())
+        theme.follow(self, ThreatPage._fill_distribution)
 
     # ---------------------------------------------------------------- refresh
 
@@ -216,15 +211,15 @@ class ThreatPage(Page):
                 item.widget().hide()
                 item.widget().deleteLater()
         time_cost, memory_kib, parallelism = self._params()
-        self.tiles.addWidget(_tile(f"{time_cost} passes", "Time cost"), 1)
+        self.tiles.addWidget(_tile(plural(time_cost, "pass", "passes"), "Time cost"), 1)
         self.tiles.addWidget(_tile(f"{memory_kib / 1024:,.0f} MiB", "Memory per guess"), 1)
-        self.tiles.addWidget(_tile(f"{parallelism} lanes", "Parallelism"), 1)
+        self.tiles.addWidget(_tile(plural(parallelism, "lane"), "Parallelism"), 1)
         self._fill_distribution()
 
     def _fill_distribution(self):
         counts = [0] * len(BUCKETS)
         for type_id in ("credential", "wifi"):
-            for entry in self.ctx.service.entries(type_id):
+            for entry in self.ctx.service.manager.list_entries(type_id):
                 value = getattr(entry, "password", "") or ""
                 if not value:
                     continue
@@ -240,8 +235,8 @@ class ThreatPage(Page):
             count.setText(f"{n}  ({span})")
         self.dist_note.setText(
             "No login or Wi-Fi passwords yet." if not total else
-            f"{total} password{'' if total == 1 else 's'} checked. Strength is estimated from length and "
-            "character types, so a password built from a common word scores higher than it deserves.")
+            f"{total} password{'' if total == 1 else 's'} checked. Strength is estimated from length, "
+            "character types and a list of common passwords. Vault health names the weak ones.")
 
     # ---------------------------------------------------------------- benchmark
 

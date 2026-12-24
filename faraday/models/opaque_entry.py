@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from .entry import BaseEntry
+from .entry import BaseEntry, is_iso_time
 
 
 def _parse_time(value) -> Optional[datetime]:
@@ -33,6 +33,26 @@ class OpaqueEntry(BaseEntry):
             created=_parse_time(raw.get("created")),
             modified=_parse_time(raw.get("modified")),
         )
+
+    # The raw dictionary is the only copy of an unreadable entry, so the trash
+    # marker lives in it. The other optional fields are left as they are.
+
+    @property
+    def is_trashed(self) -> bool:
+        return is_iso_time(self.raw.get("deleted_at"))
+
+    def with_changes(self, **changes) -> "OpaqueEntry":
+        if set(changes) != {"deleted_at"}:
+            raise ValueError("Unreadable entries cannot be changed from this version")
+        clone = OpaqueEntry(self.raw, self.problem)
+        clone.entry_id = self.entry_id
+        clone.raw.pop("deleted_at", None)
+        if changes["deleted_at"]:
+            clone.raw["deleted_at"] = changes["deleted_at"]
+        return clone
+
+    def optional_dict(self) -> dict:
+        return {}
 
     def to_dict(self) -> dict:
         return dict(self.raw)

@@ -35,9 +35,16 @@ class _Task(QRunnable):
             result = self.fn()
         except BaseException as exc:  # delivered to the GUI thread, never swallowed
             exc.__faraday_traceback__ = traceback.format_exc()
-            self.signals.failed.emit(exc)
+            self._deliver(self.signals.failed, exc)
         else:
-            self.signals.finished.emit(result)
+            self._deliver(self.signals.finished, result)
+
+    @staticmethod
+    def _deliver(signal, value):
+        try:
+            signal.emit(value)
+        except RuntimeError:  # the app ended while this ran, so nobody is waiting for it
+            pass
 
 
 def run_async(fn: Callable[[], Any], on_done: Optional[Callable[[Any], None]] = None,

@@ -12,6 +12,7 @@ from typing import Callable, Optional
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from ..settings import AppSettings, save_settings
+from .design.tokens import PAGE
 from .services.clipboard import ClipboardService
 from .services.guard import Guard
 from .services.vault_service import VaultService
@@ -36,8 +37,8 @@ class AppContext:
             self._toast(message, kind, countdown)
 
     def navigate(self, page_key: str, entry_id: Optional[str] = None) -> None:
-        """Go to a page: 'overview', 'all', a type id such as 'credential', 'generator',
-        'backups', 'access_log', 'threat', 'settings' or 'about'."""
+        """Go to a page: 'overview' (Home), 'favorites', 'all', 'trash', 'tools', a type id such as
+        'credential', 'tag:<name>', or any tool or settings page key."""
         if self._navigate:
             self._navigate(page_key, entry_id)
 
@@ -47,10 +48,12 @@ class AppContext:
         if self._settings_applied:
             self._settings_applied()
 
-    def copy_secret(self, parent: QWidget, text: str, label: str) -> None:
+    def copy_secret(self, parent: QWidget, text: str, label: str) -> bool:
         from .services.guard import SENSITIVE
-        if self.guard.require(SENSITIVE, parent, f"copy the {label.lower()}"):
-            self.clipboard.copy(text, f"{label} copied", secret=True)
+        if not self.guard.require(SENSITIVE, parent, f"copy the {label.lower()}"):
+            return False
+        self.clipboard.copy(text, f"{label} copied", secret=True)
+        return True
 
 
 class Page(QWidget):
@@ -69,23 +72,37 @@ class Page(QWidget):
         """Called whenever the page becomes visible. Refresh data here."""
 
 
-def scroll_page(widget: QWidget, max_width: int = 880) -> QScrollArea:
-    """Wrap page content in a scroll area with a centred, width-capped column."""
+def scroll_page(widget: QWidget, max_width: int = 940) -> QScrollArea:
+    """Wrap page content in a scroll area. Every page starts at the left edge of the same centred column."""
     area = QScrollArea()
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.NoFrame)
     holder = QWidget()
     row = QHBoxLayout(holder)
-    row.setContentsMargins(32, 28, 32, 32)
-    row.addStretch(1)
+    row.setContentsMargins(*PAGE_MARGINS)
     widget.setMaximumWidth(max_width)
-    row.addWidget(widget, 100)
-    row.addStretch(1)
+    column = QWidget()
+    inner = QHBoxLayout(column)
+    inner.setContentsMargins(0, 0, 0, 0)
+    inner.addWidget(widget, 1)
+    inner.addStretch(0)
+    centre(row, column)
     area.setWidget(holder)
     return area
 
 
-def page_layout(page: QWidget, content: QWidget, max_width: int = 880) -> None:
+PAGE_MARGINS = (36, 28, 36, 32)
+
+
+def centre(row: QHBoxLayout, column: QWidget) -> None:
+    """Put ``column`` in the middle of ``row``, as wide as a page can be."""
+    column.setMaximumWidth(PAGE)
+    row.addStretch(0)
+    row.addWidget(column, 1)
+    row.addStretch(0)
+
+
+def page_layout(page: QWidget, content: QWidget, max_width: int = 940) -> None:
     layout = QVBoxLayout(page)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.addWidget(scroll_page(content, max_width))

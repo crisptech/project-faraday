@@ -3,11 +3,14 @@ Shared test setup.
 
 Every test runs in its own temp folder with app data and the default vault
 folder redirected there, and with a guard that fails the test outright if
-anything tries to open, replace or delete a file under the repo's real
-``vaults/`` folder.
+anything tries to open, list, replace or delete a file under the repo's real
+``vaults/`` folder or the default ``Documents/Faraday`` folder, including through
+``pathlib``.
 """
 
 import builtins
+import hashlib
+import io
 import os
 import shutil
 from pathlib import Path
@@ -27,6 +30,40 @@ REAL_VAULT_DIRS = _real_vault_dirs()
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 FAST_KDF = {"time_cost": 1, "memory_cost": 8, "parallelism": 1}
 PASSWORD = b"correct horse battery staple"
+
+
+class NoHello:
+    """A PC without Windows Hello."""
+
+    def available(self):
+        return False
+
+    def sign(self, challenge, create=False):
+        raise AssertionError("Test tried to use the real Windows Hello")
+
+
+class FakeHello:
+    """Signs like Windows Hello does: the same answer for the same challenge, until it is reset."""
+
+    def __init__(self, secret=b"device key"):
+        self.secret, self.asked, self.error = secret, 0, None
+
+    def available(self):
+        return True
+
+    def sign(self, challenge, create=False):
+        self.asked += 1
+        if self.error:
+            raise self.error
+        return hashlib.sha512(self.secret + challenge).digest() * 4
+
+
+@pytest.fixture
+def hello(monkeypatch):
+    from faraday import quick_unlock
+    fake = FakeHello()
+    monkeypatch.setattr(quick_unlock, "provider", fake)
+    return fake
 
 
 def _is_real_vault_path(path) -> bool:
@@ -56,8 +93,13 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(appdata))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(appdata))
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(builtins, "open", _guarded(builtins.open, "open"))
-    for name in ("open", "replace", "rename", "remove", "unlink", "link"):
+    from faraday import breach, quick_unlock
+    monkeypatch.setattr(breach, "SMALLEST", 0, raising=False)  # test lists are tiny
+    monkeypatch.setattr(quick_unlock, "provider", NoHello())  # tests never open a Windows prompt
+    guarded_open = _guarded(builtins.open, "open")
+    monkeypatch.setattr(builtins, "open", guarded_open)
+    monkeypatch.setattr(io, "open", guarded_open)  # what pathlib uses
+    for name in ("open", "replace", "rename", "remove", "unlink", "link", "listdir", "scandir", "mkdir", "rmdir"):
         monkeypatch.setattr(os, name, _guarded(getattr(os, name), name))
     for name in ("copy", "copy2", "copyfile", "move", "rmtree"):
         monkeypatch.setattr(shutil, name, _guarded(getattr(shutil, name), name))

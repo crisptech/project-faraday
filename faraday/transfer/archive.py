@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 from ..vault.atomic import atomic_write_bytes
-from ..vault.crypto import VaultCrypto, get_argon2_params
+from ..vault.crypto import VaultCrypto, get_argon2_params, wipe
 from ..vault.fileformat import build_vault_bytes, parse_vault_bytes
 from ..vault.storage import deserialize_vault_data, serialize_vault_data
 
@@ -26,7 +26,7 @@ EXTENSION = ".faraday"
 def write_archive(path: str, records: List[dict], files: Dict[str, bytes], password: bytes,
                   kdf_params: Optional[dict] = None) -> None:
     """Encrypt ``records`` and ``files`` into a new archive. Never overwrites an existing file."""
-    crypto = VaultCrypto(password)
+    crypto, key = VaultCrypto(password), bytearray()
     try:
         params = dict(kdf_params or get_argon2_params("standard"))
         salt = crypto.generate_salt()
@@ -40,7 +40,8 @@ def write_archive(path: str, records: List[dict], files: Dict[str, bytes], passw
         nonce, ciphertext = crypto.encrypt_aes_gcm(payload, key)
         atomic_write_bytes(path, build_vault_bytes(salt, params, nonce, ciphertext), overwrite=False)
     finally:
-        crypto.clear_memory()
+        crypto.forget_password()
+        wipe(key)
 
 
 def read_archive(path: str, password: bytes) -> Tuple[List[dict], Dict[str, bytes]]:
@@ -52,7 +53,7 @@ def read_archive(path: str, password: bytes) -> Tuple[List[dict], Dict[str, byte
         key = crypto.derive_master_key(vf.salt, **vf.kdf_params)
         payload = deserialize_vault_data(crypto.decrypt_aes_gcm(vf.nonce, vf.ciphertext, key))
     finally:
-        crypto.clear_memory()
+        crypto.forget_password()
     records = payload.get("entries") or []
     files = payload.get("attachments") or {}
     if not isinstance(records, list) or not isinstance(files, dict):

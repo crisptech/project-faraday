@@ -13,7 +13,6 @@ from faraday.models.opaque_entry import OpaqueEntry
 from faraday.models.wifi_entry import WifiEntry
 from faraday.vault import atomic, fileformat
 from faraday.vault.errors import (
-    AttachmentsPresentError,
     VaultChangedOnDiskError,
     VaultInUseError,
     VaultLockedError,
@@ -36,6 +35,17 @@ def test_real_vault_guard_blocks_access():
     from tests.conftest import REPO
     with pytest.raises(AssertionError):
         open(REPO / "vaults" / "Main.vault", "rb")
+
+
+def test_real_vault_guard_covers_pathlib_and_listing():
+    # Names that do not exist, so a gap in the guard shows up as FileNotFoundError and touches nothing.
+    from tests.conftest import REPO
+    fake = REPO / "vaults" / "guard-test-does-not-exist"
+    for attempt in (lambda: (fake / "x.vault").read_bytes(), lambda: (fake / "x.vault").write_bytes(b""),
+                    lambda: list(fake.iterdir()), lambda: os.listdir(fake), lambda: os.scandir(fake),
+                    lambda: (fake / "x.vault").unlink(), lambda: fake.mkdir()):
+        with pytest.raises(AssertionError):
+            attempt()
 
 
 # ---------------------------------------------------------------- basics
@@ -409,21 +419,10 @@ def test_tampered_attachment_is_detected(make_vault, tmp_path):
 
 # ---------------------------------------------------------------- rekey
 
-def test_rekey_refuses_with_attachments(make_vault, tmp_path):
-    vm = make_vault()
-    src = tmp_path / "a.txt"
-    src.write_text("hello")
-    vm.add_document(str(src))
-    before = open(vm.vault_path, "rb").read()
-    with pytest.raises(AttachmentsPresentError):
-        vm.rekey()
-    assert open(vm.vault_path, "rb").read() == before
-
-
 def test_rekey_new_password(make_vault, reopen):
     vm = make_vault()
     vm.add_entry(cred(entry_id="a"))
-    vm.rekey(new_password=b"new password")
+    vm.rekey(b"new password")
     vm.add_entry(cred(entry_id="b"))  # saving after rekey still works
     path = vm.vault_path
     vm.lock_vault()

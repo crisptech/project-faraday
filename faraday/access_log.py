@@ -1,4 +1,4 @@
-"""Audit trail for Faraday 3.0.0 vault access events.
+"""Audit trail for Faraday vault access events.
 
 This module records an audit trail of attempts to open/use the app and unlock
 the vault. It is deliberately free of any GUI dependency so it can be
@@ -131,6 +131,8 @@ def describe(ev: dict) -> str:
     event = ev.get("event", "")
     reason = ev.get("reason")
     if event == "unlock_succeeded":
+        if reason == "windows_hello":
+            return "Vault unlocked with Windows Hello"
         return "Vault unlocked"
     if event == "unlock_failed":
         if reason == "bad_password_or_corrupt":
@@ -156,6 +158,8 @@ def describe(ev: dict) -> str:
         if reason == "restored_backup":
             return "Vault locked after restoring a backup"
         return "Vault locked"
+    if event == "key_changed":
+        return "Master password changed" if reason == "new_password" else "Vault encrypted again with a new key"
     if event == "vault_created":
         return "Vault created"
     if event == "app_launched":

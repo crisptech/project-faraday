@@ -26,12 +26,18 @@ class AppSettings:
     accent: str = ""                    # "" = the theme's own accent
     theme_colors: Dict[str, str] = field(default_factory=dict)  # per-colour overrides from 3.0
     font_scale: float = 1.0
+    list_sort: str = "name"             # name, modified or created
     minimize_to_tray: bool = False
     lock_on_minimize: bool = False
     lock_on_session_lock: bool = True
     hide_from_capture: bool = False
     backup_keep_recent: int = 10
     backup_keep_daily: int = 14
+    trash_days: int = 30                # 0 = keep trashed items until deleted by hand
+    close_to_tray: bool = False         # closing the window locks and keeps Faraday running
+    quick_access: bool = True           # the global hotkey popup (Windows)
+    quick_access_hotkey: str = "Alt+Shift+Space"
+    hello_days: int = 14                # ask for the master password again after this long
     themes_restored: bool = False       # the 3.0 theme has been carried over
     _unknown: Dict[str, Any] = field(default_factory=dict, repr=False)
 
@@ -49,6 +55,12 @@ class AppSettings:
         self.font_scale = clamp(self.font_scale, 0.8, 1.6, d.font_scale)
         self.backup_keep_recent = clamp(self.backup_keep_recent, 1, 100, d.backup_keep_recent)
         self.backup_keep_daily = clamp(self.backup_keep_daily, 0, 365, d.backup_keep_daily)
+        self.trash_days = clamp(self.trash_days, 0, 3650, d.trash_days)
+        self.hello_days = clamp(self.hello_days, 1, 90, d.hello_days)
+        if not isinstance(self.quick_access_hotkey, str) or not self.quick_access_hotkey.strip():
+            self.quick_access_hotkey = d.quick_access_hotkey
+        if self.list_sort not in ("name", "modified", "created"):
+            self.list_sort = d.list_sort
         if self.theme_mode not in THEME_MODES:
             self.theme_mode = d.theme_mode
         if not (self.accent == "" or (isinstance(self.accent, str) and len(self.accent) == 7

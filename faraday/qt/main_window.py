@@ -9,22 +9,46 @@ from typing import Optional
 
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
-from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon
+from PySide6.QtWidgets import (
+    QApplication, QDialog, QFileDialog, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget,
+)
 
-from .. import pin
 from . import icons, theme
 from .context import AppContext
+from .services import actions, capture, diagnostics, win_frame
+from .services.hotkey import GlobalHotkey, available as hotkey_available
 from .services.idle import IdleMonitor
 from .views.command_palette import Command, CommandPalette
-from .views.unlock_view import UnlockView
+from .views.unlock_view import UnlockView, vault_title
 from .widgets.common import Toast, alive
-from .widgets.dialogs import SetPinDialog, confirm
+from .widgets.title_bar import TitleBar
 
 WM_WTSSESSION_CHANGE = 0x02B1
 WTS_SESSION_LOCK = 0x7
 WM_POWERBROADCAST = 0x0218
 PBT_APMSUSPEND = 0x0004
-WDA_NONE, WDA_EXCLUDEFROMCAPTURE = 0x0, 0x11
+
+
+class _Body(QWidget):
+    """The page stack with the title bar laid over its top edge, so the lock screen runs full height."""
+
+    def __init__(self, stack: QStackedWidget):
+        super().__init__()
+        self.stack, self.bar = stack, None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(stack)
+
+    def set_bar(self, bar: QWidget):
+        self.bar = bar
+        bar.setParent(self)
+        bar.show()
+        bar.raise_()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.bar is not None:
+            self.bar.setGeometry(0, 0, self.width(), self.bar.height())
 
 
 class MainWindow(QMainWindow):
@@ -37,11 +61,19 @@ class MainWindow(QMainWindow):
         ctx._settings_applied = self.apply_settings
         self.setWindowTitle("Faraday")
         self.setWindowIcon(icons.app_icon())
-        self.resize(1200, 840)
+        self.custom_frame = win_frame.supported()
+        if self.custom_frame:  # before anything asks for a window handle
+            self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
+                                | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
+        self.resize(1240, 780)
         self.setMinimumSize(900, 600)
 
         self.stack = QStackedWidget()
-        self.setCentralWidget(self.stack)
+        self.body = _Body(self.stack)
+        self.setCentralWidget(self.body)
+        self.title_bar = TitleBar(self, ctx, self.open_palette, lambda: self.lock("manual"),
+                                  lambda: self.navigate("generator"))
+        self.body.set_bar(self.title_bar)
         self.unlock_view = UnlockView(ctx)
         self.unlock_view.open_generator.connect(self.open_generator_dialog)
         self.stack.addWidget(self.unlock_view)
@@ -65,6 +97,12 @@ class MainWindow(QMainWindow):
             QShortcut(QKeySequence(seq), self).activated.connect(fn)
 
         self._session_registered = False
+        self._quitting = False
+        self._quick = None  # built the first time it is used
+        self.hotkey = GlobalHotkey()
+        self.hotkey.pressed.connect(self.toggle_quick_access)
+        self.hotkey_ok = True
+        self._told_hotkey = False
         self._build_tray()
         self.apply_settings()
 
@@ -72,14 +110,22 @@ class MainWindow(QMainWindow):
 
     def _on_unlocked(self, path: str):
         from .views.shell import Shell
-        self.shell = Shell(self.ctx, self.open_palette, lambda: self.lock("manual"))
+        self.shell = Shell(self.ctx)
         self.stack.addWidget(self.shell)
         self.stack.setCurrentWidget(self.shell)
         self.shell.navigate("overview")
         self.idle.set_minutes(self.ctx.settings.auto_lock_minutes)
         self._update_tray()
+        self.title_bar.set_vault(self._vault_title())
         self.setWindowTitle(f"Faraday - {self.ctx.service.vault_name()}")
-        QTimer.singleShot(400, self._offer_pin)
+        if not self.hotkey_ok and hotkey_available() and not self._told_hotkey:
+            self._told_hotkey = True
+            QTimer.singleShot(600, lambda: self.toast.show_message(
+                f"Another app already uses {self.ctx.settings.quick_access_hotkey}. "
+                "Pick a different quick access shortcut in Settings", "warning", ms=6000))
+
+    def _vault_title(self) -> str:
+        return vault_title(self.ctx.service.path or "")
 
     def lock(self, reason: str = "manual"):
         if self.ctx.service.is_unlocked:
@@ -100,6 +146,7 @@ class MainWindow(QMainWindow):
             shell.deleteLater()
         self.stack.setCurrentWidget(self.unlock_view)
         self.unlock_view.refresh(reason, select=path or self._last_path())
+        self.title_bar.set_vault("")
         self.setWindowTitle("Faraday")
         self._update_tray()
 
@@ -107,19 +154,6 @@ class MainWindow(QMainWindow):
         from .. import recent
         paths = recent.load_recent()
         return paths[0] if paths else None
-
-    def _offer_pin(self):
-        if not self.ctx.service.is_unlocked or pin.offer_shown():
-            return
-        pin.mark_offer_shown()
-        if confirm(self, "Add an action PIN?",
-                   "A short PIN can guard revealing, copying, editing and deleting, so someone at your "
-                   "unlocked PC cannot grab secrets in one click. You can change this later in Settings.",
-                   "Set a PIN", cancel_text="Not now"):
-            dlg = SetPinDialog(self)
-            if dlg.exec() == QDialog.Accepted and dlg.pin:
-                pin.set_pin(dlg.pin)
-                self.toast.show_message("PIN set")
 
     # ---------------------------------------------------------------- navigation
 
@@ -135,8 +169,12 @@ class MainWindow(QMainWindow):
         commands = [
             Command("Lock vault", "lock", lambda: self.lock("manual"), "Ctrl+L"),
             Command("Password generator", "wand-sparkles", lambda: self.navigate("generator"), "Ctrl+G"),
-            Command("Overview", "layout-grid", lambda: self.navigate("overview")),
+            Command("Home", "house", lambda: self.navigate("overview")),
+            Command("Favourites", "star", lambda: self.navigate("favorites")),
             Command("All items", "layers", lambda: self.navigate("all")),
+            Command("Vault health", "heart-pulse", lambda: self.navigate("health")),
+            Command("Trash", "trash-2", lambda: self.navigate("trash")),
+            Command("Tools", "wrench", lambda: self.navigate("tools")),
             Command("Backups", "archive", lambda: self.navigate("backups")),
             Command("Import from Bitwarden, KeePass or Faraday", "upload", lambda: self.navigate("transfer")),
             Command("Export encrypted archive", "download", lambda: self.navigate("transfer")),
@@ -155,13 +193,25 @@ class MainWindow(QMainWindow):
             commands.append(Command(f"New {spec.label.lower()}", "plus",
                                     lambda k=spec.type_id: (self.navigate(k), self.shell and self.shell.new_entry())))
 
-        def copy_entry(entry_id):
-            entry = self.ctx.service.entry(entry_id)
-            if entry is not None and self.shell is not None:
-                self.shell.navigate(entry.get_entry_type(), entry_id)
-                self.shell.copy_primary()
+        for tag in self.ctx.service.tags():
+            commands.append(Command(f"#{tag}", "layers", lambda t=tag: self.navigate(f"tag:{t}")))
         CommandPalette(self, self.ctx, commands, lambda t, e: self.navigate(t if t != "_opaque" else "all", e),
-                       copy_entry).exec()
+                       lambda e: actions.copy_primary(self.ctx, self, e),
+                       lambda e: actions.copy_code(self.ctx, self, e),
+                       lambda e: actions.copy_username(self.ctx, self, e)).exec()
+
+    def toggle_quick_access(self):
+        prompt = QApplication.activeModalWidget()
+        if prompt is not None:  # answer the open question first
+            if self._quick is not None and prompt in self._quick.findChildren(QDialog):
+                self._show_prompt(prompt)
+            else:
+                self.bring_to_front()
+            return
+        if self._quick is None:
+            from .views.quick_access import QuickAccess
+            self._quick = QuickAccess(self.ctx, self)
+        self._quick.toggle()
 
     def open_generator_dialog(self):
         from .views.generator_view import GeneratorDialog
@@ -182,19 +232,12 @@ class MainWindow(QMainWindow):
         theme.apply_theme(QApplication.instance(), s.theme_mode, s.accent, s.font_scale, s.theme_colors)
         if self.ctx.service.is_unlocked:
             self.idle.set_minutes(s.auto_lock_minutes)
-        self._apply_capture_protection()
+        capture.apply(s.hide_from_capture)
+        self.hotkey_ok = self.hotkey.set(s.quick_access_hotkey if s.quick_access else "")
+        if hasattr(self, "tray_quick"):
+            self.tray_quick.setVisible(s.quick_access)
         if hasattr(self, "tray"):
             self.tray.setVisible(QSystemTrayIcon.isSystemTrayAvailable())
-
-    def _apply_capture_protection(self):
-        if sys.platform != "win32":
-            return
-        try:
-            import ctypes
-            affinity = WDA_EXCLUDEFROMCAPTURE if self.ctx.settings.hide_from_capture else WDA_NONE
-            ctypes.windll.user32.SetWindowDisplayAffinity(int(self.winId()), affinity)
-        except Exception:
-            pass
 
     # ---------------------------------------------------------------- tray
 
@@ -206,8 +249,9 @@ class MainWindow(QMainWindow):
         self.tray_lock = QAction("Lock vault", self, triggered=lambda: self.lock("manual"))
         self.tray_gen = QAction("Password generator", self,
                                 triggered=lambda: (self.bring_to_front(), self.navigate("generator")))
+        self.tray_quick = QAction("Quick access", self, triggered=self.toggle_quick_access)
         quit_action = QAction("Exit", self, triggered=self.quit)
-        for a in (self.tray_show, self.tray_lock, self.tray_gen):
+        for a in (self.tray_show, self.tray_quick, self.tray_lock, self.tray_gen):
             menu.addAction(a)
         menu.addSeparator()
         menu.addAction(quit_action)
@@ -222,9 +266,55 @@ class MainWindow(QMainWindow):
         self.tray.setToolTip(f"Faraday - {self.ctx.service.vault_name()} (unlocked)" if unlocked else "Faraday (locked)")
 
     def bring_to_front(self):
-        self.showNormal()
+        """Show the window as it was, maximised or not. If a prompt blocks it, the prompt gets the keyboard."""
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.show()
         self.raise_()
-        self.activateWindow()
+        prompt = QApplication.activeModalWidget()
+        if prompt is None:
+            self.activateWindow()
+        else:
+            self._show_prompt(prompt)
+        diagnostics.event("restored", type(prompt).__name__)
+        QTimer.singleShot(0, lambda: alive(self) and self._unblock())
+
+    def _show_prompt(self, prompt: QWidget):
+        """Put an open prompt where it can be seen and answered."""
+        if not isinstance(prompt, QFileDialog):  # Windows draws and places those itself
+            centre = prompt.frameGeometry().center()
+            screen = QApplication.screenAt(centre)
+            over_main = self.isVisible() and prompt.parentWidget() is not self._quick
+            if screen is None or (over_main and screen is not self.screen()):
+                target = self.screen() if over_main else QApplication.primaryScreen()
+                area, frame = target.availableGeometry(), prompt.frameGeometry()
+                frame.moveCenter(self.frameGeometry().center() if over_main else area.center())
+                frame.moveLeft(max(area.left(), min(frame.left(), area.right() - frame.width())))
+                frame.moveTop(max(area.top(), min(frame.top(), area.bottom() - frame.height())))
+                prompt.move(frame.topLeft())
+                diagnostics.event("prompt_moved", type(prompt).__name__)
+        prompt.raise_()
+        prompt.activateWindow()
+
+    def _unblock(self):
+        """Windows and Qt must agree on what blocks the window, or it looks normal and ignores every click."""
+        if not win_frame.supported() or not self.isVisible():
+            return
+        if QApplication.activeModalWidget() is None:
+            if not win_frame.is_enabled(self):
+                win_frame.enable(self)
+                diagnostics.event("repaired", "window_was_blocked")
+            return
+        for w in QApplication.topLevelWidgets():
+            if w.isModal() and w.isVisible() and not isinstance(w, QFileDialog) and not win_frame.is_shown(w):
+                win_frame.show_native(w)
+                diagnostics.event("repaired", "prompt_was_hidden", type(w).__name__)
+
+    def blocked_click(self):
+        """The window was clicked while a prompt blocks it: show the prompt instead of doing nothing."""
+        self._unblock()
+        prompt = QApplication.activeModalWidget()
+        if prompt is not None:
+            self._show_prompt(prompt)
 
     def quit(self):
         self._quitting = True
@@ -234,8 +324,13 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._prepare_handle()
+
+    def _prepare_handle(self):
+        """Everything tied to the native window handle. Runs again if Qt replaces the handle."""
         theme.set_dark_title_bar(self, theme.current().dark)
-        self._apply_capture_protection()
+        if self.custom_frame:
+            win_frame.apply(self)
         if sys.platform == "win32" and not self._session_registered:
             try:
                 import ctypes
@@ -244,12 +339,26 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
+    def event(self, event):
+        if event.type() == QEvent.WinIdChange and self.isVisible():
+            self._session_registered = False
+            QTimer.singleShot(0, lambda: alive(self) and self._prepare_handle())
+        return super().event(event)
+
     def nativeEvent(self, event_type, message):
-        if sys.platform == "win32" and self.ctx.settings.lock_on_session_lock:
+        if sys.platform == "win32":
             try:
                 import ctypes.wintypes
                 msg = ctypes.wintypes.MSG.from_address(int(message))
-                if (msg.message == WM_WTSSESSION_CHANGE and msg.wParam == WTS_SESSION_LOCK) or \
+                if win_frame.is_blocked_click(msg):
+                    QTimer.singleShot(0, lambda: alive(self) and self.blocked_click())
+                if self.custom_frame and hasattr(self, "title_bar"):
+                    answer = win_frame.handle(self, self.title_bar, msg)
+                    if answer is not None:
+                        return answer
+                if not self.ctx.settings.lock_on_session_lock:
+                    pass
+                elif (msg.message == WM_WTSSESSION_CHANGE and msg.wParam == WTS_SESSION_LOCK) or \
                         (msg.message == WM_POWERBROADCAST and msg.wParam == PBT_APMSUSPEND):
                     QTimer.singleShot(0, lambda: self.lock("session_lock"))
             except Exception:
@@ -262,9 +371,19 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(0, lambda: self.lock("minimized"))
             if self.ctx.settings.minimize_to_tray and self.tray.isVisible():
                 QTimer.singleShot(0, self.hide)
+            diagnostics.event("minimised", type(QApplication.activeModalWidget()).__name__)
+        if event.type() == QEvent.WindowStateChange:
+            self.title_bar.state_changed()
+            if not self.isMinimized():
+                QTimer.singleShot(0, lambda: alive(self) and self._unblock())
         super().changeEvent(event)
 
     def closeEvent(self, event):
+        if self.ctx.settings.close_to_tray and not self._quitting and self.tray.isVisible():
+            self.lock("closed")
+            event.ignore()
+            self.hide()
+            return
         self.lock("app_exit")
         self.ctx.clipboard.clear_if_ours()
         if sys.platform == "win32" and self._session_registered:
@@ -273,6 +392,10 @@ class MainWindow(QMainWindow):
                 ctypes.windll.wtsapi32.WTSUnRegisterSessionNotification(int(self.winId()))
             except Exception:
                 pass
+        self.hotkey.clear()
+        if self._quick is not None:
+            self._quick.notice.close()
+            self._quick.close()
         self.tray.hide()
         super().closeEvent(event)
         QApplication.instance().quit()

@@ -1,13 +1,15 @@
-# PyInstaller spec for the Faraday desktop app (one-folder build, no console).
+# PyInstaller spec for Faraday.exe (the app) and faraday-cli.exe (the command line), one folder for both.
 # Build with packaging\build.ps1, which runs: pyinstaller packaging\faraday.spec
 
 import os
+import re
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 PKG = os.path.join(ROOT, "faraday")
 
 datas = [
     (os.path.join(PKG, "qt", "resources", "icons", "lucide"), os.path.join("faraday", "qt", "resources", "icons", "lucide")),
+    (os.path.join(PKG, "qt", "resources", "fonts"), os.path.join("faraday", "qt", "resources", "fonts")),
     (os.path.join(PKG, "generator", "eff_large_wordlist.txt"), os.path.join("faraday", "generator")),
     (os.path.join(PKG, "generator", "WORDLIST_ATTRIBUTION.md"), os.path.join("faraday", "generator")),
     (os.path.join(ROOT, "LICENSE.txt"), "."),
@@ -23,23 +25,31 @@ excludes = [
     "PySide6.QtTest", "PySide6.QtDesigner", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets",
 ]
 
-a = Analysis(
-    [os.path.join(SPECPATH, "launch_faraday.py")],
-    pathex=[ROOT],
-    datas=datas,
-    hiddenimports=["PySide6.QtSvg", "PySide6.QtNetwork"],
-    excludes=excludes,
-    noarchive=False,
-)
-pyz = PYZ(a.pure)
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name="Faraday",
-    console=False,
-    icon=os.path.join(SPECPATH, "faraday.ico"),
-    upx=False,
-)
-coll = COLLECT(exe, a.binaries, a.datas, name="Faraday", upx=False)
+def version_info(name, description):
+    """What Windows shows under Properties, Details."""
+    from PyInstaller.utils.win32 import versioninfo as v
+    with open(os.path.join(PKG, "__init__.py"), encoding="utf-8") as fh:
+        version = re.search(r'__version__ = "([^"]+)"', fh.read()).group(1)
+    numbers = tuple(int(n) for n in version.split(".")) + (0,)
+    texts = {"CompanyName": "Crisp Tech", "FileDescription": description, "FileVersion": version,
+             "InternalName": name, "OriginalFilename": f"{name}.exe", "ProductName": "Faraday", "ProductVersion": version}
+    return v.VSVersionInfo(
+        ffi=v.FixedFileInfo(filevers=numbers, prodvers=numbers),
+        kids=[v.StringFileInfo([v.StringTable("040904B0", [v.StringStruct(k, t) for k, t in texts.items()])]),
+              v.VarFileInfo([v.VarStruct("Translation", [1033, 1200])])])
+
+
+def program(script, name, description, console, **kwargs):
+    a = Analysis([os.path.join(SPECPATH, script)], pathex=[ROOT], noarchive=False, **kwargs)
+    exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name=name, console=console,
+              icon=os.path.join(SPECPATH, "faraday.ico"), version=version_info(name, description), upx=False)
+    return exe, a.binaries, a.datas
+
+
+# Both programs share one folder; files they have in common are stored once.
+coll = COLLECT(
+    *program("launch_faraday.py", "Faraday", "Faraday offline vault", console=False,
+             datas=datas, hiddenimports=["PySide6.QtSvg", "PySide6.QtNetwork"], excludes=excludes),
+    *program("launch_cli.py", "faraday-cli", "Faraday command line", console=True,
+             datas=[], hiddenimports=[], excludes=excludes + ["PySide6"]),
+    name="Faraday", upx=False)

@@ -60,9 +60,13 @@ def test_the_readme_keeps_one_example_of_a_relative_path():
     assert "%USERPROFILE%" not in text  # Documents may be redirected (OneDrive); paths.documents_dir follows it
 
 
+def _help_text():
+    """The whole --help, on one line: where it wraps depends on the width of the console."""
+    return " ".join(_parser_help().format_help().split())
+
+
 def test_the_help_says_where_a_bare_vault_name_goes():
-    parser = _parser_help()
-    text = parser.format_help()
+    text = _help_text()
     assert "Documents\\Faraday" in text
     assert "used as given" in text
 
@@ -79,11 +83,33 @@ def test_delete_vault_help_names_both_confirmations():
     assert "--secure" in text and "name" in text  # with it
 
 
+@pytest.mark.parametrize("flags, answer", [([], "yes"), (["--secure"], "gone.vault")])
+def test_delete_vault_leaves_documents_and_snapshots_as_its_help_says(make_vault, tmp_path, monkeypatch, flags, answer):
+    assert "not its documents or snapshots" in _command_help("delete-vault")
+    vm = make_vault("gone.vault")
+    (tmp_path / "a.txt").write_text("hello")
+    vm.add_document(str(tmp_path / "a.txt"))
+    vm.lock_vault()
+    kept = [vm.vault_path + ".attachments", vm.vault_path + ".backups"]
+    before = [sorted(os.listdir(folder)) for folder in kept]
+    assert all(before)
+    monkeypatch.setattr(sys, "argv", ["faraday", "--vault", vm.vault_path, "delete-vault", *flags])
+    monkeypatch.setattr("builtins.input", lambda prompt="": answer)
+    assert cli.main() == 0
+    assert not os.path.exists(vm.vault_path)
+    assert [sorted(os.listdir(folder)) for folder in kept] == before
+
+
 def test_upgrade_vault_help_does_not_promise_stronger_settings():
     text = _command_help("upgrade-vault")
     # standard equals a new vault's settings, and --security-level low is weaker
-    assert "stronger" not in text
-    assert "fresh salt" in text and "--security-level" in text
+    assert "stronger" not in text and "enhanced" not in text
+    assert "documents" in text and "fresh salt" in text and "--security-level" in text
+
+
+def test_commands_that_change_the_key_say_what_else_they_touch():
+    assert "documents" in _command_help("change-password")
+    assert "password it was made with" in _command_help("restore")
 
 
 def test_a_bare_vault_name_in_the_current_folder_is_used_first(tmp_path, monkeypatch):
@@ -93,13 +119,13 @@ def test_a_bare_vault_name_in_the_current_folder_is_used_first(tmp_path, monkeyp
     assert cli._get_vault_path(args) == "here.vault"
     args = cli.argparse.Namespace(vault_path="elsewhere.vault")
     assert cli._get_vault_path(args) == os.path.join(cli.get_vaults_directory(), "elsewhere.vault")
-    assert "folder you run from" in _parser_help().format_help()
+    assert "folder you run from" in _help_text()
 
 
 def test_the_add_command_is_in_the_help_and_the_readme():
-    assert "Add an entry of any type" in _command_help("add")
+    assert "Add an item of any type" in _command_help("add")
     text = (REPO / "README.md").read_text(encoding="utf-8")
-    working = text.split("### Working with Entries", 1)[1].split("## ", 1)[0]
-    assert "faraday add --type" in working
+    basics = text.split("#### Basic Commands", 1)[1].split("#### List Available Vaults", 1)[0]
+    assert "faraday add credential" in basics and "faraday add --type" in basics
     # the README's own note on a bare --vault name agrees with _get_vault_path
     assert "also means a file in that folder" not in text

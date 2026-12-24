@@ -7,9 +7,10 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
-from .. import access_log
+from .. import __version__, access_log
 from ..settings import load_settings
 from . import icons, theme
+from .services import diagnostics
 
 APP_ID = "PureTech.Faraday"
 
@@ -34,6 +35,13 @@ def _hand_off_to_running_instance() -> bool:
     return False
 
 
+def _hold_mutex() -> None:
+    """A named mutex, held until the app ends, tells the installer that Faraday is running."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.CreateMutexW(None, False, APP_ID)
+
+
 def build_app(argv=None):
     """Create the QApplication, context and main window (also used by tests)."""
     from .context import AppContext
@@ -44,8 +52,9 @@ def build_app(argv=None):
 
     app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName("Faraday")
-    app.setOrganizationName("Pure Tech")
+    app.setOrganizationName("Crisp Tech")
     app.setWindowIcon(icons.app_icon())
+    app.setQuitOnLastWindowClosed(False)  # the main window quits the app itself; closing a popup must not
     settings = load_settings()
     theme.apply_theme(app, settings.theme_mode, settings.accent, settings.font_scale, settings.theme_colors)
     service = VaultService(settings)
@@ -65,9 +74,13 @@ def main(argv=None) -> int:
         except Exception:
             pass
     QCoreApplication.setApplicationName("Faraday")
-    app, ctx, window = build_app(argv)
-    if _hand_off_to_running_instance():
+    app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
+    if _hand_off_to_running_instance():  # before building anything: a second launch only wakes the first
         return 0
+    _hold_mutex()
+    diagnostics.start()
+    diagnostics.event("started", f"v{__version__}")
+    app, ctx, window = build_app(argv)
     server = QLocalServer(app)
     QLocalServer.removeServer(_server_name())  # clears a stale socket after a crash (POSIX)
     if server.listen(_server_name()):
@@ -83,6 +96,7 @@ def main(argv=None) -> int:
         pass
     window.show()
     code = app.exec()
+    diagnostics.event("ended")
     try:
         access_log.record("app_closed", source="gui")
     except Exception:

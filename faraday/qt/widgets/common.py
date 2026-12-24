@@ -3,7 +3,6 @@
 from typing import Callable, Optional
 
 from PySide6.QtCore import QEvent, QPropertyAnimation, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtWidgets import (
     QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton,
     QSizePolicy, QToolButton, QVBoxLayout, QWidget,
@@ -30,9 +29,9 @@ def button(text: str, variant: str = "", icon_name: Optional[str] = None,
     if icon_name:
         b._icon_name = icon_name
         set_button_icon(b)
-        theme.bus.theme_changed.connect(lambda b=b: alive(b) and set_button_icon(b))
+        theme.follow(b, set_button_icon)
     if on_click:
-        b.clicked.connect(on_click)
+        b.clicked.connect(lambda: on_click())  # without Qt's "checked" argument, which would fill a default
     if tooltip:
         b.setToolTip(tooltip)
     b.setCursor(Qt.PointingHandCursor)
@@ -42,9 +41,11 @@ def button(text: str, variant: str = "", icon_name: Optional[str] = None,
 def set_button_icon(b):
     p = theme.current()
     color = p.on_accent if b.property("variant") == "primary" else (
-        p.danger if b.property("variant") == "danger" else p.text)
-    b.setIcon(icons.icon(b._icon_name, color, 16))
-    b.setIconSize(QSize(16, 16))
+        p.danger if b.property("variant") == "danger" else
+        p.accent_text if b.property("variant") == "link" else p.text)
+    gap = 4 if b.text() else 0
+    b.setIcon(icons.icon(b._icon_name, color, 16, gap=gap))
+    b.setIconSize(QSize(16 + gap, 16))
 
 
 def icon_button(icon_name: str, tooltip: str, on_click: Optional[Callable] = None,
@@ -57,16 +58,16 @@ def icon_button(icon_name: str, tooltip: str, on_click: Optional[Callable] = Non
     b.setCursor(Qt.PointingHandCursor)
     b.setIconSize(QSize(size, size))
     b._icon_name = icon_name
-    b.setIcon(icons.icon(icon_name, size=size))
-    theme.bus.theme_changed.connect(lambda b=b: alive(b) and b.setIcon(icons.icon(b._icon_name, size=size)))
+    set_icon_name(b, icon_name, size)
+    theme.follow(b, lambda w: set_icon_name(w, w._icon_name, size))
     if on_click:
-        b.clicked.connect(on_click)
+        b.clicked.connect(on_click if checkable else lambda: on_click())
     return b
 
 
 def set_icon_name(b, icon_name: str, size: int = 18):
     b._icon_name = icon_name
-    b.setIcon(icons.icon(icon_name, size=size))
+    b.setIcon(icons.icon(icon_name, theme.current().text_muted, size))
 
 
 def label(text: str = "", role: str = "", wrap: bool = False, selectable: bool = False) -> QLabel:
@@ -87,7 +88,7 @@ class IconLabel(QLabel):
         self._name, self._size, self._role = icon_name, size, color_role
         self.setFixedSize(size, size)
         self._paint()
-        theme.bus.theme_changed.connect(lambda: alive(self) and self._paint())
+        theme.follow(self, IconLabel._paint)
 
     def set_icon(self, icon_name: str, color_role: Optional[str] = None):
         self._name = icon_name
@@ -106,6 +107,18 @@ class Card(QFrame):
         self.layout_ = QVBoxLayout(self)
         self.layout_.setContentsMargins(margins, margins, margins, margins)
         self.layout_.setSpacing(spacing)
+
+
+def clear_layout(layout) -> None:
+    """Remove and delete everything in a layout."""
+    while layout.count():
+        item = layout.takeAt(0)
+        widget = item.widget()
+        if widget is not None:
+            widget.hide()
+            widget.deleteLater()
+        elif item.layout() is not None:
+            clear_layout(item.layout())
 
 
 def divider() -> QFrame:
@@ -137,6 +150,9 @@ class Banner(QFrame):
             theme.repolish(self)
 
 
+STRENGTH_ROLES = {"Weak": "danger", "Fair": "warning", "Strong": "success", "Very strong": "success"}
+
+
 class StrengthMeter(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -146,8 +162,9 @@ class StrengthMeter(QWidget):
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
         self.bar.setTextVisible(False)
+        self.bar.setAccessibleName("Password strength")
         self.text = label("", "small")
-        self.text.setMinimumWidth(150)
+        self.text.setMinimumWidth(theme.font_px(150))
         row.addWidget(self.bar, 1)
         row.addWidget(self.text)
         self.update_for("")
@@ -155,8 +172,7 @@ class StrengthMeter(QWidget):
     def update_for(self, password: str, bits: Optional[float] = None):
         bits = estimate_entropy(password) if bits is None else bits
         self.bar.setValue(min(100, int(bits / 100 * 100)))
-        p = theme.current()
-        color = p.danger if bits < 40 else p.warning if bits < 60 else p.success
+        color = getattr(theme.current(), STRENGTH_ROLES[strength_label(bits)])
         self.bar.setStyleSheet(f"QProgressBar::chunk {{ background: {color}; border-radius: 3px; }}")
         self.text.setText("" if not password else f"{strength_label(bits)}, about {int(bits)} bits")
 
@@ -168,7 +184,7 @@ class SecretLineEdit(QWidget):
     returnPressed = Signal()
 
     def __init__(self, placeholder: str = "", generator: bool = False, meter: bool = False,
-                 caps_hint: bool = False, parent=None):
+                 caps_hint: bool = False, large: bool = False, parent=None):
         super().__init__(parent)
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
@@ -183,7 +199,14 @@ class SecretLineEdit(QWidget):
         self.edit.returnPressed.connect(self.returnPressed)
         row.addWidget(self.edit, 1)
         self.reveal = icon_button("eye", "Show", self._toggle, checkable=True)
-        row.addWidget(self.reveal)
+        if large:  # the button sits inside the field
+            self.edit.setProperty("scale", "large")
+            inner = QHBoxLayout(self.edit)
+            inner.setContentsMargins(0, 0, 6, 0)
+            inner.addStretch(1)
+            inner.addWidget(self.reveal)
+        else:
+            row.addWidget(self.reveal)
         if generator:
             row.addWidget(icon_button("wand-sparkles", "Generate a strong password", self.generate))
         col.addLayout(row)
@@ -196,6 +219,13 @@ class SecretLineEdit(QWidget):
             col.addWidget(self.caps)
             self.edit.installEventFilter(self)
         self.setFocusProxy(self.edit)
+        self.setAccessibleName(placeholder or "Password")
+
+    def setAccessibleName(self, name: str):
+        """Name the input itself, which is what a screen reader lands on."""
+        super().setAccessibleName(name)
+        self.edit.setAccessibleName(name)
+        self.reveal.setAccessibleName(f"Show {name.lower()}")
 
     def _toggle(self, checked: bool):
         self.edit.setEchoMode(QLineEdit.Normal if checked else QLineEdit.Password)
@@ -249,11 +279,15 @@ class EmptyState(QWidget):
         col.addWidget(ic, 0, Qt.AlignHCenter)
         t = label(title, "heading")
         t.setAlignment(Qt.AlignCenter)
+        t.setTextFormat(Qt.PlainText)
+        t.setWordWrap(True)
         col.addWidget(t)
         if text:
             d = label(text, "muted", wrap=True)
             d.setAlignment(Qt.AlignCenter)
-            d.setMaximumWidth(360)
+            d.ensurePolished()
+            d.setFixedWidth(min(theme.font_px(320), d.fontMetrics().horizontalAdvance(text) + 12))
+            d.setMinimumHeight(d.heightForWidth(d.width()))  # a centred label is not given its wrapped height
             col.addWidget(d, 0, Qt.AlignHCenter)
         if action:
             col.addSpacing(6)

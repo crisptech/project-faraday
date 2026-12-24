@@ -4,37 +4,45 @@ is saved at once through ``ctx.save_settings()``, which also applies it
 app-wide. ``on_show`` re-reads the settings without saving anything.
 """
 
-from typing import Callable, Iterable, Tuple
+import sys
+from typing import Iterable, Tuple
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
-    QAbstractButton, QButtonGroup, QCheckBox, QComboBox, QDialog, QGridLayout, QHBoxLayout, QPushButton,
-    QSlider, QSpinBox, QVBoxLayout, QWidget,
+    QAbstractButton, QButtonGroup, QCheckBox, QComboBox, QDialog, QHBoxLayout,
+    QKeySequenceEdit, QPushButton, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from ... import pin as pin_store
-from ... import themes
+from ... import quick_unlock, themes
 from .. import theme
 from ..context import Page, page_layout
+from ..design.components import FlowLayout, Swatch, page_header
+from ..services import hotkey
 from ..services.guard import CRITICAL
 from ..services.workers import run_async
 from ..widgets.common import Card, IconLabel, alive, button, divider, label
 from ..widgets.dialogs import SetPinDialog, message
+from .change_password import ChangePasswordDialog
 
 AUTO_LOCK = ((1, "1 minute"), (2, "2 minutes"), (5, "5 minutes"), (10, "10 minutes"),
              (15, "15 minutes"), (30, "30 minutes"), (60, "1 hour"), (0, "Never"))
 CLIPBOARD = ((10, "10 seconds"), (20, "20 seconds"), (30, "30 seconds"), (60, "1 minute"),
              (120, "2 minutes"), (0, "Never"))
+HELLO_DAYS = ((1, "1 day"), (7, "7 days"), (14, "14 days"), (30, "30 days"))
+TRASH = ((7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"), (0, "Until I empty it"))
 REVEAL = ((10, "10 seconds"), (20, "20 seconds"), (30, "30 seconds"), (60, "1 minute"))
 PIN_GRACE = ((0, "Ask every time"), (30, "30 seconds"), (60, "1 minute"), (300, "5 minutes"))
 BEHAVIOUR = (
-    ("minimize_to_tray", "Minimize to the system tray",
-     "Keep Faraday running in the notification area when minimized."),
-    ("lock_on_minimize", "Lock when minimized", ""),
+    ("minimize_to_tray", "Minimise to the system tray",
+     "Keep Faraday running in the notification area when minimised."),
+    ("close_to_tray", "Keep running when the window is closed",
+     "Closing the window locks the vault and leaves Faraday in the notification area."),
+    ("lock_on_minimize", "Lock when minimised", ""),
     ("lock_on_session_lock", "Lock when Windows locks or sleeps", ""),
-    ("hide_from_capture", "Hide the window from screenshots and screen sharing",
-     "Other apps see a blank window instead of your vault."),
+    ("hide_from_capture", "Hide Faraday from screenshots and screen sharing",
+     "Covers every Faraday window. Other apps cannot see your vault, and neither can your own screenshots."),
 )
 
 
@@ -88,15 +96,15 @@ class ThemeTile(QAbstractButton):
         current = theme.current()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(2, 2, self.W - 4, self.H - 4)
+        rect = QRectF(5, 5, self.W - 10, self.H - 8)
         if self.theme_id == themes.SYSTEM:  # half light, half dark
             painter.save()
             painter.setClipRect(QRectF(0, 0, self.W / 2, self.H))
-            self._draw_preview(painter, rect, "light")
+            self._draw_preview(painter, rect, themes.DEFAULT_LIGHT)
             painter.restore()
             painter.save()
             painter.setClipRect(QRectF(self.W / 2, 0, self.W / 2, self.H))
-            self._draw_preview(painter, rect, "dark")
+            self._draw_preview(painter, rect, themes.DEFAULT_DARK)
             painter.restore()
         else:
             self._draw_preview(painter, rect, self.theme_id)
@@ -108,7 +116,11 @@ class ThemeTile(QAbstractButton):
         font.setWeight(QFont.DemiBold if self.isChecked() else QFont.Normal)
         painter.setFont(font)
         painter.setPen(QColor(current.text if self.isChecked() else current.text_muted))
-        painter.drawText(QRectF(0, self.H, self.W, 22), Qt.AlignCenter, themes.theme_name(self.theme_id))
+        painter.drawText(QRectF(0, self.H, self.W, 22), Qt.AlignCenter,
+                         painter.fontMetrics().elidedText(themes.theme_name(self.theme_id), Qt.ElideRight, self.W - 8))
+        if self.hasFocus():
+            painter.setPen(QPen(QColor(current.text), 1.5))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75), 12, 12)
         painter.end()
 
     def enterEvent(self, event):
@@ -150,6 +162,10 @@ def _row(title: str, description: str, control) -> QWidget:
         text.addWidget(label(description, "small", wrap=True))
     row.addLayout(text, 1)
     if isinstance(control, QWidget):
+        if not control.accessibleName():
+            control.setAccessibleName(title)
+        if description:
+            control.setAccessibleDescription(description)
         row.addWidget(control, 0, Qt.AlignVCenter)
     else:
         row.addLayout(control)
@@ -160,9 +176,8 @@ def _section(icon_name: str, title: str, subtitle: str = "") -> Card:
     card = Card(margins=20, spacing=14)
     head = QHBoxLayout()
     head.setSpacing(10)
-    head.addWidget(IconLabel(icon_name, 20, "accent"))
-    head.addWidget(label(title, "heading"))
-    head.addStretch(1)
+    head.addWidget(IconLabel(icon_name, 20, "accent_text"))
+    head.addWidget(label(title, "heading", wrap=True), 1)
     card.layout_.addLayout(head)
     if subtitle:
         card.layout_.addWidget(label(subtitle, "small", wrap=True))
@@ -178,17 +193,18 @@ class SettingsPage(Page):
     def __init__(self, ctx, parent=None):
         super().__init__(ctx, parent)
         self._loading = False
+        self._hello_available = None
         content = QWidget()
         col = QVBoxLayout(content)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["xl"])
-        head = QVBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(label("Settings", "title"))
-        head.addWidget(label("Changes are saved as you make them.", "muted"))
+        head, _ = page_header(
+            "Settings", "Changes are saved as you make them.", button("About Faraday", "link", on_click=lambda: ctx.navigate("about")))
         col.addLayout(head)
         col.addWidget(self._build_security())
         col.addWidget(self._build_appearance())
+        if hotkey.available():
+            col.addWidget(self._build_quick_access())
         col.addWidget(self._build_behaviour())
         col.addWidget(self._build_backups())
         col.addStretch(1)
@@ -200,6 +216,11 @@ class SettingsPage(Page):
     def _build_security(self) -> Card:
         card = _section("shield-check", "Security")
         lay = card.layout_
+        self.password_button = button("Change", "", "key-round", self._change_password)
+        self.password_button.setAccessibleName("Change master password")
+        lay.addWidget(_row("Master password", "Encrypts the vault and your documents again with a new password.",
+                           self.password_button))
+        lay.addWidget(divider())
         self.auto_lock = _combo(AUTO_LOCK)
         self.auto_lock.currentIndexChanged.connect(self._auto_lock_changed)
         lay.addWidget(_row("Auto-lock", "Lock the vault after this long with no keyboard or mouse input.",
@@ -252,47 +273,105 @@ class SettingsPage(Page):
             lambda _i: self._set("pin_grace_seconds", self.pin_grace.currentData()))
         lay.addWidget(_row("Remember the PIN for", "After a correct PIN, do not ask again for this long.",
                            self.pin_grace))
+        if sys.platform == "win32":
+            lay.addWidget(divider())
+            self.hello_button = button("Turn on", "", "fingerprint-pattern", self._toggle_hello)
+            self.hello_button.setAccessibleName("Unlock with Windows Hello")
+            lay.addWidget(_row("Unlock this vault with Windows Hello",
+                               "Use your face, fingerprint or Windows PIN instead of the master password. "
+                               "Faraday then keeps a copy of the vault's key on this PC, protected by Windows. "
+                               "Anyone who can pass Windows Hello here can open the vault.", self.hello_button))
+            self.hello_state = label("", "small", wrap=True)
+            self.hello_state.hide()
+            lay.addWidget(self.hello_state)
+            self.hello_days = _combo(HELLO_DAYS)
+            self.hello_days.currentIndexChanged.connect(
+                lambda _i: self._set("hello_days", self.hello_days.currentData()))
+            self.hello_days_row = _row("Ask for the master password again after",
+                                       "So you do not forget it.", self.hello_days)
+            lay.addWidget(self.hello_days_row)
         return card
+
+    def _change_password(self):
+        def refresh():
+            if alive(self):
+                self._refresh_hello()
+        ChangePasswordDialog(self, self.ctx, refresh).exec()
+        refresh()
+
+    def _refresh_hello(self):
+        if sys.platform != "win32" or not self.ctx.service.path:
+            return
+        on = quick_unlock.enabled(self.ctx.service.path)
+        self.hello_button.setText("Turn off" if on else "Turn on")
+        self.hello_button.setEnabled(on or bool(self._hello_available))
+        self.hello_days_row.setVisible(on)
+        if self._hello_available is None:
+            self._hello_available = False
+
+            def known(available):
+                if alive(self):
+                    self._hello_available = available
+                    self.hello_button.setEnabled(available or self.hello_button.text() == "Turn off")
+                    self.hello_state.setText("Windows Hello is not set up on this PC. Add a PIN, fingerprint or face "
+                                             "in Windows Settings, under Accounts, Sign-in options.")
+                    self.hello_state.setVisible(not available)
+            run_async(quick_unlock.provider.available, known, lambda _e: known(False))
+
+    def _toggle_hello(self):
+        path = self.ctx.service.path
+        if quick_unlock.enabled(path):
+            quick_unlock.forget(path)
+            self._refresh_hello()
+            self.ctx.toast("Windows Hello turned off. The stored key was deleted")
+            return
+        if self.ctx.guard.master_password(self, "turn on Windows Hello") is None or not self.ctx.service.is_unlocked:
+            return
+        self.hello_button.setEnabled(False)
+
+        def done(_=None):
+            if alive(self):
+                self._refresh_hello()
+            self.ctx.toast("Windows Hello is on for this vault")
+
+        def failed(exc):
+            if alive(self):
+                self._refresh_hello()
+            cancelled = isinstance(exc, quick_unlock.QuickUnlockCancelled)
+            self.ctx.toast("Windows Hello was cancelled, so it stays off" if cancelled
+                           else "Windows Hello did not work, so it stays off", "warning")
+        self.ctx.service.enable_hello(done, failed)
 
     def _build_appearance(self) -> Card:
         card = _section("sun", "Appearance")
         lay = card.layout_
 
         lay.addWidget(label("Theme"))
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(10)
+        grid = FlowLayout(spacing=8)
         self.theme_group = QButtonGroup(self)
         self.theme_tiles = {}
-        for i, theme_id in enumerate(themes.THEME_IDS):
+        for theme_id in themes.THEME_IDS:
             tile = ThemeTile(theme_id)
             tile.clicked.connect(lambda _c=False, t=theme_id: self._pick_theme(t))
             self.theme_group.addButton(tile)
             self.theme_tiles[theme_id] = tile
-            grid.addWidget(tile, i // 5, i % 5)
-        grid.setColumnStretch(5, 1)
+            grid.addWidget(tile)
         lay.addLayout(grid)
         lay.addWidget(divider())
 
-        swatches = QHBoxLayout()
-        swatches.setSpacing(6)
+        swatches = FlowLayout(spacing=2)
         self.accent_group = QButtonGroup(self)
         self.accent_buttons = {}
         self.theme_accent = QPushButton("Theme")
         self.theme_accent.setCheckable(True)
         self.theme_accent.setCursor(Qt.PointingHandCursor)
         self.theme_accent.setToolTip("Use the theme's own accent colour")
+        self.theme_accent.setAccessibleName("Use the theme's own accent colour")
         self.theme_accent.clicked.connect(lambda: self._set("accent", ""))
         self.accent_group.addButton(self.theme_accent)
         swatches.addWidget(self.theme_accent)
         for name, hex_color in theme.ACCENTS:
-            b = QPushButton()
-            b.setProperty("variant", "swatch")
-            b.setCheckable(True)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip(name)
-            b.setAccessibleName(f"Accent colour {name}")
-            b.setStyleSheet(f"background: {hex_color};")
+            b = Swatch(name, hex_color)
             b.clicked.connect(lambda _c=False, h=hex_color: self._set("accent", h))
             self.accent_group.addButton(b)
             self.accent_buttons[hex_color.upper()] = b
@@ -301,13 +380,13 @@ class SettingsPage(Page):
         accent_row.setSpacing(10)
         accent_row.addWidget(label("Accent colour"))
         accent_row.addLayout(swatches)
-        swatches.addStretch(1)
         lay.addLayout(accent_row)
         lay.addWidget(divider())
 
         size = QHBoxLayout()
         size.setSpacing(theme.SPACE["md"])
         self.font_slider = QSlider(Qt.Horizontal)
+        self.font_slider.setAccessibleName("Text size")
         self.font_slider.setRange(8, 14)  # tenths: 80% .. 140%
         self.font_slider.setPageStep(1)
         self.font_slider.setTracking(False)  # apply once on release, not on every step
@@ -320,6 +399,46 @@ class SettingsPage(Page):
         size.addWidget(self.font_value)
         lay.addWidget(_row("Text size", "", size))
         return card
+
+    def _build_quick_access(self) -> Card:
+        card = _section("search", "Quick access",
+                        "Search your vault from any app and copy a password, username or 2FA code. "
+                        "Faraday has to be running, so consider keeping it running when closed.")
+        self.quick_access = QCheckBox("Open quick access with a shortcut")
+        self.quick_access.setCursor(Qt.PointingHandCursor)
+        self.quick_access.toggled.connect(self._quick_access_changed)
+        card.layout_.addWidget(self.quick_access)
+        card.layout_.addWidget(divider())
+        self.quick_key = QKeySequenceEdit()
+        self.quick_key.setMaximumSequenceLength(1)
+        self.quick_key.setFixedWidth(190)
+        self.quick_key.setAccessibleName("Quick access shortcut")
+        self.quick_key.editingFinished.connect(self._quick_access_changed)
+        card.layout_.addWidget(_row("Shortcut", "Click the box and press the keys you want.", self.quick_key))
+        self.quick_error = label("", "error", wrap=True)
+        self.quick_error.hide()
+        card.layout_.addWidget(self.quick_error)
+        return card
+
+    def _quick_access_changed(self, *_):
+        if self._loading:
+            return
+        text = self.quick_key.keySequence().toString(QKeySequence.PortableText)
+        self.quick_key.setEnabled(self.quick_access.isChecked())
+        if hotkey.parse(text) is None:
+            self._quick_problem("Use Ctrl, Alt or the Windows key together with a letter, number, function key or Space.")
+            return
+        s = self.ctx.settings
+        if (s.quick_access, s.quick_access_hotkey) != (self.quick_access.isChecked(), text):
+            s.quick_access, s.quick_access_hotkey = self.quick_access.isChecked(), text
+            self.ctx.save_settings()
+        self._quick_problem("")
+
+    def _quick_problem(self, text: str):
+        if not text and self.ctx.window is not None and not getattr(self.ctx.window, "hotkey_ok", True):
+            text = "Another app already uses this shortcut. Choose a different one."
+        self.quick_error.setText(text)
+        self.quick_error.setVisible(bool(text))
 
     def _build_behaviour(self) -> Card:
         card = _section("monitor", "Behaviour")
@@ -344,7 +463,7 @@ class SettingsPage(Page):
         return card
 
     def _build_backups(self) -> Card:
-        card = _section("archive", "Backups",
+        card = _section("archive", "Trash and backups",
                         "Faraday keeps an encrypted snapshot of the vault before every change. "
                         "Changes here apply the next time you unlock.")
         self.keep_recent = QSpinBox()
@@ -358,6 +477,12 @@ class SettingsPage(Page):
             spin.setSuffix(suffix)
             spin.setMinimumWidth(150)
             spin.valueChanged.connect(lambda v, a=attr: self._set(a, int(v)))
+        self.trash_days = _combo(TRASH)
+        self.trash_days.currentIndexChanged.connect(
+            lambda _i: self._set("trash_days", self.trash_days.currentData()))
+        card.layout_.addWidget(_row("Keep deleted items for", "Then they leave the trash with your next change.",
+                                    self.trash_days))
+        card.layout_.addWidget(divider())
         card.layout_.addWidget(_row("Keep the newest", "", self.keep_recent))
         card.layout_.addWidget(divider())
         card.layout_.addWidget(_row("Also keep one per day for", "0 turns daily snapshots off.",
@@ -382,6 +507,9 @@ class SettingsPage(Page):
             _select(self.clipboard, int(s.clipboard_seconds), "seconds")
             _select(self.reveal, int(s.reveal_seconds), "seconds")
             _select(self.pin_grace, int(s.pin_grace_seconds), "seconds")
+            _select(self.trash_days, int(s.trash_days), "days")
+            if sys.platform == "win32":
+                _select(self.hello_days, int(s.hello_days), "days")
             tile = self.theme_tiles.get(s.theme_mode) or self.theme_tiles[themes.SYSTEM]
             tile.setChecked(True)
             current = self.theme_accent if not s.accent else self.accent_buttons.get(str(s.accent).upper())
@@ -393,11 +521,18 @@ class SettingsPage(Page):
             self.font_value.setText(f"{self.font_slider.value() * 10}%")
             for attr, box in self.behaviour.items():
                 box.setChecked(bool(getattr(s, attr)))
+            if hotkey.available():
+                self.quick_access.setChecked(s.quick_access)
+                self.quick_key.setKeySequence(QKeySequence(s.quick_access_hotkey))
+                self.quick_key.setEnabled(s.quick_access)
+                self._quick_problem("")
             self.keep_recent.setValue(int(s.backup_keep_recent))
             self.keep_daily.setValue(int(s.backup_keep_daily))
         finally:
             self._loading = False
         self._refresh_pin()
+        self._hello_available = None  # it may have been set up in Windows since
+        self._refresh_hello()
 
     def _refresh_pin(self):
         enabled = pin_store.pin_enabled()

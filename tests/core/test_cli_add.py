@@ -32,7 +32,7 @@ FIELDS = {
     "emergency_contact": {"contact_name": "Grace Hopper", "relationship": "friend"},
 }
 SECRETS = {
-    "credential": {"password": "pw-login-1"},
+    "credential": {"password": "pw-login-1", "totp_secret": "JBSWY3DPEHPK3PXP"},
     "card": {"card_number": "4111111111111111", "cvv": "456"},
     "identity": {"social_security_number": "ssn-1"},
     "secure_note": {"content": "the first program"},
@@ -229,7 +229,7 @@ def test_a_byte_order_mark_is_not_part_of_the_secret(vault, reopen, monkeypatch)
 def test_stdin_that_is_not_utf8_is_refused(vault, reopen, monkeypatch, capsys):
     assert _run(monkeypatch, ["--vault", vault, "add", "--type", "credential", "--field", "username=u",
                               "--secret-from-stdin"], stdin=b"p\xe4ssword\n") == 1
-    assert "reads UTF-8" in capsys.readouterr().out
+    assert "must be UTF-8" in capsys.readouterr().out
     _no_entries(reopen, vault)
 
 
@@ -248,7 +248,7 @@ def test_a_note_typed_at_the_prompt_keeps_every_line(vault, reopen, monkeypatch)
 
 def test_lines_left_over_on_stdin_are_refused_not_dropped(vault, reopen, monkeypatch, capsys):
     assert _run(monkeypatch, ["--vault", vault, "add", "--type", "credential", "--field", "username=u",
-                              "--secret-from-stdin"], stdin="pw-1\nsomething else\n") == 1
+                              "--secret-from-stdin"], stdin="pw-1\nJBSWY3DPEHPK3PXP\nsomething else\n") == 1
     out = capsys.readouterr().out
     assert "1 more line(s)" in out and "Password (one line)" in out
     _no_entries(reopen, vault)
@@ -281,7 +281,7 @@ def test_an_empty_line_leaves_an_optional_secret_empty(vault, reopen, monkeypatc
 def test_stdin_at_a_terminal_asks_at_hidden_prompts(vault, reopen, monkeypatch, capsys):
     # reading the terminal directly would echo the secret as it is typed
     assert _run(monkeypatch, ["--vault", vault, "add", "--type", "credential", "--field", "username=u",
-                              "--secret-from-stdin"], stdin=b"", tty=True, answers=["pw-hidden"]) == 0
+                              "--secret-from-stdin"], stdin=b"", tty=True, answers=["pw-hidden", ""]) == 0
     assert "hidden prompts" in capsys.readouterr().err
     assert _only(reopen(vault), "credential").password == "pw-hidden"
 
@@ -298,6 +298,10 @@ def test_a_field_given_twice_is_refused(vault, monkeypatch, capsys):
     ["add", "--type", "wifi", "--field", "network_name=A", "--field", "network_name=B"],
     ["add", "--type", "document"],
     ["add", "--type", "document", "--file", "no-such-file.pdf"],
+    ["add", "--type", "wifi", "--field", "network_name=A", "--field", "security_type=WPA9"],
+    ["add", "--type", "wifi", "wifi", "--network-name", "A"],
+    ["add", "document", "no-such-file.pdf"],
+    ["add"],
 ])
 def test_a_mistake_is_refused_before_the_master_password(vault, monkeypatch, capsys, argv):
     def no_password(prompt=""):
@@ -306,6 +310,22 @@ def test_a_mistake_is_refused_before_the_master_password(vault, monkeypatch, cap
     monkeypatch.setattr(sys, "argv", ["faraday", "--vault", vault] + argv)
     monkeypatch.setattr(cli, "get_password", no_password)
     assert cli.main() == 1
+
+
+def test_input_may_end_before_an_optional_secret(vault, reopen, monkeypatch):
+    # a login's two-factor secret is optional, so a script that sends only the password still works
+    assert _run(monkeypatch, ["--vault", vault, "add", "--type", "credential", "--field", "username=u",
+                              "--secret-from-stdin"], stdin="pw-1\n") == 0
+    entry = _only(reopen(vault), "credential")
+    assert entry.password == "pw-1" and not entry.totp_secret
+
+
+def test_the_master_password_can_come_first_on_stdin(vault, reopen, monkeypatch):
+    lines = PASSWORD.decode() + "\nJBSWY3DPEHPK3PXP\ncode1\ncode2\n"
+    assert _run(monkeypatch, ["--vault", vault, "--password-stdin", "add", "--type", "two_factor",
+                              "--field", "service_name=bank"], stdin=lines) == 0
+    entry = _only(reopen(vault), "two_factor")
+    assert entry.totp_secret == "JBSWY3DPEHPK3PXP" and entry.backup_codes == ["code1", "code2"]
 
 
 def test_the_readme_lists_each_types_field_names():

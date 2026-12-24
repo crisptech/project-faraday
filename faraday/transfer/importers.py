@@ -25,7 +25,6 @@ from ..models.credential_entry import CredentialEntry
 from ..models.entry import BaseEntry
 from ..models.identity_entry import IdentityEntry
 from ..models.secure_note_entry import SecureNoteEntry
-from ..models.two_factor_entry import TwoFactorEntry
 
 FORMATS = {
     "bitwarden_json": "Bitwarden (.json)",
@@ -63,6 +62,11 @@ def _s(value) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _secret(value) -> str:
+    """A secret exactly as exported: spaces at either end can be part of it."""
+    return "" if value is None else str(value)
+
+
 def _host(url: str) -> str:
     try:
         host = urlparse(url if "://" in url else f"https://{url}").hostname or ""
@@ -81,9 +85,7 @@ def _login(name: str, username: str, password: str, url: str, notes: str, totp: 
             result.skipped.append("An empty login")
         return
     result.entries.append(CredentialEntry(username=username, password=password, url=url, notes=notes,
-                                          site_note=title))
-    if totp:
-        result.entries.append(TwoFactorEntry(service_name=title or "Imported", backup_codes=[], totp_secret=totp))
+                                          totp_secret=totp, site_note=title))
 
 
 def _detect(path: str, head: str) -> str:
@@ -116,7 +118,7 @@ def _bitwarden_json(text: str, result: ImportResult) -> None:
             login = item.get("login") or {}
             uris = login.get("uris") or []
             url = _s(uris[0].get("uri")) if uris else ""
-            _login(name, _s(login.get("username")), _s(login.get("password")), url, notes,
+            _login(name, _s(login.get("username")), _secret(login.get("password")), url, notes,
                    _s(login.get("totp")), result)
         elif kind == 2:
             result.entries.append(SecureNoteEntry(content=notes or "(empty)", title=name))
@@ -155,12 +157,13 @@ def _bitwarden_json(text: str, result: ImportResult) -> None:
 
 def _bitwarden_csv(text: str, result: ImportResult) -> None:
     for row in csv.DictReader(io.StringIO(text)):
+        password = _secret(row.get("login_password"))
         row = {(_s(k)).lower(): _s(v) for k, v in row.items() if k}
         if row.get("type", "login") == "note":
             result.entries.append(SecureNoteEntry(content=row.get("notes") or "(empty)", title=row.get("name", "")))
             continue
         notes = "\n".join(filter(None, [row.get("notes", ""), row.get("fields", "")]))
-        _login(row.get("name", ""), row.get("login_username", ""), row.get("login_password", ""),
+        _login(row.get("name", ""), row.get("login_username", ""), password,
                row.get("login_uri", "").split(",")[0], notes, row.get("login_totp", ""), result)
 
 
@@ -194,7 +197,8 @@ def _keepass_csv(text: str, result: ImportResult) -> None:
         get = lambda k: _s(row[index[k]]) if k in index and index[k] < len(row) else ""  # noqa: E731
         if "recycle bin" in get("group").lower():
             continue
-        _login(get("title"), get("username"), get("password"), get("url"), get("notes"), get("totp"), result)
+        password = row[index["password"]] if index["password"] < len(row) else ""
+        _login(get("title"), get("username"), password, get("url"), get("notes"), get("totp"), result)
 
 
 def _keepass_xml(text: str, result: ImportResult) -> None:
@@ -249,7 +253,7 @@ def load(path: str, password: Optional[bytes] = None) -> ImportResult:
 
 
 def _fingerprint(entry: BaseEntry) -> tuple:
-    d = entry.to_dict()
+    d = dict(entry.to_dict(), custom_fields=entry.custom_fields or [])
     ignore = {"entry_id", "created", "modified", "upload_timestamp", "file_reference"}
     return tuple(sorted((k, repr(v)) for k, v in d.items() if k not in ignore))
 

@@ -9,10 +9,12 @@ import os
 import glob
 from typing import Optional, List
 
-from .vault.manager import VaultManager, ENTRY_TYPE_REGISTRY
+from . import cli_items, quick_unlock
+from .settings import load_settings
+from .vault.manager import VaultManager
 from .vault.backups import BackupStore
+from .vault.errors import SnapshotPasswordError
 from .vault.security import secure_delete_file
-from .models import schema
 from .models.crypto_entry import CryptoEntry
 from .models.credential_entry import CredentialEntry
 from .generator.password import PasswordGenerator, PassphraseGenerator
@@ -32,6 +34,12 @@ def get_default_vault_path() -> str:
 def get_password(prompt: str = "Master password: ") -> bytes:
     """Get password from user (hidden input)."""
     return getpass.getpass(prompt).encode('utf-8')
+
+
+def _master_password(args, prompt: str = "Master password: ") -> bytes:
+    if getattr(args, "password_stdin", False):
+        return cli_items.Stdin.line("master password").encode("utf-8")
+    return get_password(prompt)
 
 
 def list_vault_files(directory: str = None) -> List[str]:
@@ -71,15 +79,20 @@ def _get_vault_path(args) -> str:
 def _with_vault(args, func, read_only=False, password=None):
     """Execute function with unlocked vault, handling errors. The vault is always locked afterwards."""
     vault_path = _get_vault_path(args)
-    if password is None:
-        password = get_password()
     manager = None
     try:
-        manager = VaultManager(vault_path, password, auto_lock_seconds=None, read_only=read_only)
+        if password is None:
+            password = _master_password(args)
+        settings = load_settings()  # the same trash and backup rules as the app
+        manager = VaultManager(vault_path, password, auto_lock_seconds=None, read_only=read_only,
+                               trash_days=settings.trash_days or None,
+                               backup_keep_recent=settings.backup_keep_recent,
+                               backup_keep_daily=settings.backup_keep_daily)
         manager.unlock_vault()
         return func(manager, vault_path)
     except Exception as e:
-        print(f"Operation failed: {e}")
+        text = str(e) if isinstance(e, cli_items.CliError) else f"Operation failed: {e}"
+        print(text, file=sys.stderr if getattr(args, "json", False) else sys.stdout)
         return 1
     finally:
         if manager is not None and not manager.is_locked:
@@ -93,11 +106,11 @@ def cmd_init(args):
         print(f"Vault file already exists: {vault_path}")
         print("Use a different path or unlock the existing vault.")
         return 1
-    password = get_password("Enter master password for new vault: ")
-    if password != get_password("Confirm master password: "):
-        print("Password mismatch. Vault creation cancelled.")
-        return 1
     try:
+        password = _master_password(args, "Enter master password for new vault: ")
+        if not getattr(args, "password_stdin", False) and password != get_password("Confirm master password: "):
+            print("Password mismatch. Vault creation cancelled.")
+            return 1
         VaultManager(vault_path, password).create_vault()
         print(f"Vault created successfully: {os.path.abspath(vault_path)}")
         return 0
@@ -109,8 +122,8 @@ def cmd_init(args):
 def cmd_unlock(args):
     """Unlock vault (interactive)."""
     vault_path = _get_vault_path(args)
-    password = get_password()
     try:
+        password = _master_password(args)
         manager = VaultManager(vault_path, password, auto_lock_seconds=None, read_only=True)
         if manager.unlock_vault():
             manager.lock_vault(reason="manual")
@@ -141,228 +154,6 @@ def cmd_add_credential(args):
         print(f"Credential entry added to vault '{os.path.basename(vault_path)}': {entry.entry_id}")
         return 0
     return _with_vault(args, _add)
-
-
-def cmd_add(args):
-    """Add an entry of any type, from the fields the type's schema names.
-
-    The type, the fields and the file are checked before the master password is asked for, so a typo
-    costs no unlock."""
-    spec = schema.REGISTRY.get(args.type)
-    if spec is None:
-        print(f"No entry type called '{args.type}'. The types are: {', '.join(schema.TYPE_IDS)}")
-        return 1
-    try:
-        values = _field_values(spec, args.field)
-    except ValueError as problem:
-        print(problem)
-        return 1
-    filename = getattr(args, "file", None)
-    if spec.type_id == "document":
-        if not filename:
-            print(f"{spec.label} entries need --file PATH: the file is encrypted into the vault.")
-            return 1
-        if not os.path.isfile(filename):
-            print(f"No such file: {filename}")
-            return 1
-        size = os.path.getsize(filename)
-        if size > schema.MAX_DOCUMENT_BYTES:
-            print(f"That file is {size:,} bytes; the largest {spec.label.lower()} this vault holds is "
-                  f"{schema.MAX_DOCUMENT_BYTES:,}.")
-            return 1
-    elif filename:
-        print(f"--file is only for documents; {spec.plural.lower()} are made from fields.")
-        return 1
-    elif not spec.creatable:
-        print(f"{spec.plural} cannot be made from the command line.")
-        return 1
-
-    def _add(manager, vault_path):
-        if spec.type_id == "document":
-            entry = manager.add_document(filename, category=values.get("category") or "General",
-                                         site_note=values.get("site_note", ""))
-        else:
-            try:
-                _ask_secrets(spec, values, args.secret_from_stdin)
-            except ValueError as problem:
-                print(problem)
-                return 1
-            errors, warnings = spec.validate(values)
-            for key, message in warnings.items():
-                print(f"Note: {message}")
-            if errors:
-                print("; ".join(errors.values()))
-                return 1
-            try:
-                entry = spec.build(values)
-            except ValueError as problem:
-                print(problem)
-                return 1
-            manager.add_entry(entry)
-        print(f"{spec.label} added to vault '{os.path.basename(vault_path)}': {entry.entry_id}")
-        return 0
-    return _with_vault(args, _add)
-
-
-def _field_values(spec, pairs):
-    """The `name=value` arguments as editor values, refusing names the type doesn't have, secrets, and a
-    name given twice.
-
-    A secret on the command line would sit in the shell's history and in the process list, so it is asked
-    for at the prompt (`--secret-from-stdin` reads it from there instead).
-    """
-    values = {}
-    for pair in pairs or ():
-        key, equals, value = pair.partition("=")
-        key = key.strip()
-        if not equals or not key:
-            raise ValueError(f"--field takes name=value, not '{pair}'")
-        try:
-            field = spec.field(key)
-        except KeyError:
-            names = ", ".join(f.key for f in spec.editable_fields if not schema.is_secret(spec.type_id, f))
-            raise ValueError(f"{spec.label} has no field called '{key}'. Its fields are: {names}") from None
-        if not field.editable:
-            raise ValueError(f"'{key}' is filled in by the vault and can't be set")
-        if schema.is_secret(spec.type_id, field):
-            raise ValueError(f"'{key}' is a secret: it is asked for at the prompt, or sent with "
-                             f"--secret-from-stdin, and never put on the command line")
-        if key in values:
-            raise ValueError(f"--field {key} is given twice")
-        values[key] = value
-    return values
-
-
-# a secret that holds several lines: a secure note's content, a type's backup codes
-_SEVERAL_LINES = (schema.SECRET_MULTILINE, schema.LINES)
-
-
-def _secret_fields(spec):
-    """The type's secrets in the order they are read; one that holds several lines comes last."""
-    fields = [f for f in spec.editable_fields if schema.is_secret(spec.type_id, f)]
-    several = [f for f in fields if f.kind in _SEVERAL_LINES]
-    if several and (len(several) > 1 or fields[-1] is not several[0]):
-        raise RuntimeError(f"{spec.type_id}: a secret with several lines must be the type's last secret")
-    return fields
-
-
-def _ask_secrets(spec, values, from_stdin: bool) -> None:
-    """Fill every secret field, at a hidden prompt or from standard input, in the type's field order.
-
-    From standard input each one-line secret takes one line (an empty line leaves an optional one empty),
-    and a secret with several lines takes everything after them, up to the end of the input. At the prompt
-    a secret with several lines is typed one line at a time and ends at an empty line.
-    """
-    fields = _secret_fields(spec)
-    if not fields:
-        return
-    if from_stdin and sys.stdin.isatty():
-        # typed at a terminal, the secret would show as it is typed: ask at hidden prompts instead
-        print("Standard input is a terminal, so the secrets are asked for at hidden prompts.", file=sys.stderr)
-        from_stdin = False
-    if from_stdin:
-        _read_secrets(spec, fields, values, _stdin_lines())
-        return
-    for field in fields:
-        if field.kind in _SEVERAL_LINES:
-            lines = []
-            while True:
-                line = getpass.getpass(f"{field.label} (one line at a time, an empty line to finish): ")
-                if not line:
-                    break
-                lines.append(line)
-            values[field.key] = lines if field.kind == schema.LINES else "\n".join(lines)
-        else:
-            values[field.key] = getpass.getpass(f"{field.label}: ")
-
-
-def _stdin_lines() -> list:
-    """Standard input as UTF-8 lines, whatever the console's code page; a byte-order mark is dropped."""
-    data = sys.stdin.buffer.read()
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError as problem:
-        raise ValueError(f"--secret-from-stdin reads UTF-8, and standard input isn't ({problem.reason} at "
-                         f"byte {problem.start}); nothing was saved") from None
-    lines = text.replace("\r\n", "\n").split("\n")
-    if lines and lines[-1] == "":
-        lines.pop()  # the newline that ends the last line
-    return lines
-
-
-def _read_secrets(spec, fields, values, lines) -> None:
-    for field in fields:
-        if field.kind == schema.LINES:
-            values[field.key] = [line for line in lines if line.strip()]
-            lines = []
-        elif field.kind == schema.SECRET_MULTILINE:
-            while lines and not lines[-1].strip():
-                lines.pop()
-            values[field.key] = "\n".join(lines)
-            lines = []
-        else:
-            if not lines:
-                raise ValueError(f"Standard input ended before {field.label}: --secret-from-stdin takes "
-                                 f"{_secret_order(fields)}; nothing was saved")
-            values[field.key] = lines.pop(0)
-    extra = [line for line in lines if line.strip()]
-    if extra:
-        raise ValueError(f"Standard input has {len(extra)} more line(s) than {spec.label} has secrets for "
-                         f"({_secret_order(fields)}); nothing was saved")
-
-
-def _secret_order(fields) -> str:
-    return ", then ".join(
-        f"{f.label} (the rest of the input)" if f.kind in _SEVERAL_LINES else f"{f.label} (one line)"
-        for f in fields)
-
-
-def cmd_list(args):
-    """List entries."""
-    def _list(manager, vault_path):
-        entries = manager.list_entries(entry_type=args.type)
-        if not entries:
-            print(f"No entries found in vault '{os.path.basename(vault_path)}'")
-        else:
-            print(f"\nFound {len(entries)} entries in vault '{os.path.basename(vault_path)}':\n")
-            for entry in entries:
-                print(f"ID: {entry.entry_id}\nType: {entry.get_entry_type()}\nNote: {entry.site_note}")
-                # every type's own title and summary, built from fields that are never secret
-                print(f"Title: {schema.entry_title(entry)}")
-                subtitle = schema.entry_subtitle(entry)
-                if subtitle:
-                    print(f"Summary: {subtitle}")
-                print(f"Created: {entry.created}\nModified: {entry.modified}\n" + "-" * 40)
-        return 0
-    return _with_vault(args, _list, read_only=True)
-
-
-def cmd_get(args):
-    """Get entry by ID."""
-    def _get(manager, vault_path):
-        entry = manager.get_entry(args.entry_id)
-        if not entry:
-            print(f"Entry not found: {args.entry_id}")
-            return 1
-        print(f"\nEntry ID: {entry.entry_id}\nType: {entry.get_entry_type()}\nNote: {entry.site_note}")
-        spec = schema.spec_for(entry)
-        if spec is None:
-            print("This version cannot show the fields of an item it does not understand.")
-        else:
-            for f in spec.fields:
-                if f.hidden or f.key == "site_note":  # an attachment's reference; the note is above
-                    continue
-                value = getattr(entry, f.key, None)
-                text = schema.to_text(f, value)
-                if not text.strip():
-                    continue
-                if not f.secret and f.display:  # a size, a card's last four digits
-                    text = f.display(value) or text
-                # a note or an address over several lines: indented, so a line can't pass for a field
-                print(f"{f.label}: " + text.replace("\n", "\n  "))
-        print(f"Created: {entry.created}\nModified: {entry.modified}")
-        return 0
-    return _with_vault(args, _get, read_only=True)
 
 
 def cmd_generate(args):
@@ -427,17 +218,78 @@ def cmd_delete_vault(args):
             return 0
 
 
+def _forget_hello(vault_path) -> None:
+    """The key stored for Windows Hello opens only the old version. A failure here does not undo the change."""
+    try:
+        quick_unlock.forget(vault_path)
+    except OSError:
+        pass  # and it is dropped the next time it is tried
+
+
+def _report_snapshots(manager, result) -> None:
+    if result.snapshots_left is None:
+        print(f"Could not check whether earlier snapshots are left: {manager.backups.directory}")
+    elif result.snapshots_left:
+        print(f"{result.snapshots_left} earlier snapshot(s) still open with the password they were made with: "
+              f"{manager.backups.directory}")
+
+
+def cmd_change_password(args):
+    """Change the master password and encrypt the vault and its documents again."""
+    from .vault.crypto import get_argon2_params
+    try:
+        current = _master_password(args, "Current master password: ")
+        if getattr(args, "password_stdin", False):
+            new = cli_items.Stdin.line("new master password").encode("utf-8")
+        else:
+            new = get_password("New master password: ")
+            if new != get_password("New master password again: "):
+                print("The two new passwords do not match. Nothing was changed.")
+                return 1
+    except cli_items.CliError as e:
+        print(e)
+        return 1
+    if len(new.decode("utf-8")) < 8:
+        print("Use at least 8 characters for the new master password. Nothing was changed.")
+        return 1
+
+    def _change(manager, vault_path):
+        level = args.security_level
+        result = manager.change_password(current, new, get_argon2_params(level) if level else None,
+                                         args.remove_snapshots)
+        _forget_hello(vault_path)
+        print(f"Master password changed. {result.documents} document(s) encrypted again.")
+        if args.remove_snapshots:
+            print(f"{result.snapshots_removed} earlier snapshot(s) removed.")
+        _report_snapshots(manager, result)
+        return 0
+    return _with_vault(args, _change, password=current)
+
+
 def cmd_upgrade_vault(args):
     """Re-encrypt the vault with a fresh salt and the chosen Argon2 parameters."""
     from .vault.crypto import get_argon2_params
-    level = args.security_level or "standard"
+    try:
+        password = _master_password(args)
+    except cli_items.CliError as e:
+        print(e)
+        return 1
 
     def _upgrade(manager, vault_path):
-        manager.rekey(kdf_params=get_argon2_params(level))
+        now = manager.kdf_params
+        if args.security_level:
+            params, level = get_argon2_params(args.security_level), args.security_level
+        else:  # never below what the vault already has
+            params = {k: max(v, now.get(k, 0)) for k, v in get_argon2_params("standard").items()}
+            level = "standard" if params == get_argon2_params("standard") else "unchanged"
+        result = manager.rekey(password, params)
+        _forget_hello(vault_path)
         print(f"Vault upgraded successfully with security level: {level}")
         print(f"The previous version was kept in: {manager.backups.directory}")
+        if result.documents:
+            print(f"{result.documents} document(s) encrypted again.")
         return 0
-    return _with_vault(args, _upgrade)
+    return _with_vault(args, _upgrade, password=password)
 
 
 def cmd_backup(args):
@@ -469,20 +321,44 @@ def cmd_restore(args):
         print("No such backup. Run 'faraday list-backups' to see the numbers.")
         return 1
     chosen = backups[args.number - 1]
-    password = get_password()
+    try:
+        password = _master_password(args)
+    except cli_items.CliError as e:
+        print(e)
+        return 1
 
     def _restore(manager, vault_path):
-        count = manager.restore_backup(chosen.path, password)
+        try:
+            count = manager.restore_backup(chosen.path, password)
+        except SnapshotPasswordError:  # the password was changed after it was taken
+            count = manager.restore_backup(
+                chosen.path, _master_password(args, "Master password that was in use when that snapshot was taken: "))
         print(f"Restored backup from {chosen.created.astimezone():%Y-%m-%d %H:%M:%S} ({count} entries).")
         return 0
     return _with_vault(args, _restore, password=password)
 
 
+def _item_command(func, read_only, check=None):
+    """Turn an item command into one that opens the vault first. ``check(args)`` runs before the
+    master password is asked for, so a typo costs no unlock."""
+    def command(args):
+        try:
+            if check:
+                check(args)
+        except cli_items.CliError as e:
+            print(e)
+            return 1
+        return _with_vault(args, lambda manager, _path: func(manager, args), read_only=read_only)
+    return command
+
+
 def main():
     """Main CLI entry point."""
-    parser = argparse.ArgumentParser(description="Project Faraday - Offline Password Vault", prog="faraday")
+    prog = "faraday-cli" if getattr(sys, "frozen", False) else "faraday"
+    parser = argparse.ArgumentParser(description="Project Faraday - Offline Password Vault", prog=prog)
     parser.add_argument("--vault", dest="vault_path", help="Vault file. A bare name such as work.vault is that file in the folder you run from if it exists there, otherwise in the vaults folder (Documents\\Faraday\\work.vault); a path with a folder in it is used as given. Default: faraday.vault in the vaults folder.")
     parser.add_argument("--vaultlist", action="store_true", help="List the vault files in the vaults folder")
+    parser.add_argument("--password-stdin", action="store_true", help="Read the master password, and then any secrets asked for, from standard input, one per line")
     subparsers = parser.add_subparsers(dest="command", help="What to do (each command has --help of its own)")
     
     init_parser = subparsers.add_parser("init", help="Create a new, empty vault")
@@ -493,28 +369,12 @@ def main():
     add_crypto_parser.set_defaults(func=cmd_add_crypto)
     add_crypto_parser.add_argument("address", help="Cryptocurrency address")
     add_crypto_parser.add_argument("--note", help="Site/service note")
-    add_parser = subparsers.add_parser("add", help="Add an entry of any type (--type), with its secrets asked for at hidden prompts")
-    add_parser.set_defaults(func=cmd_add)
-    add_parser.add_argument("--type", required=True, metavar="TYPE",
-                            help="Entry type: " + ", ".join(schema.TYPE_IDS))
-    add_parser.add_argument("--field", action="append", metavar="NAME=VALUE",
-                            help="A field value; repeat for each one (secrets are asked for instead)")
-    add_parser.add_argument("--secret-from-stdin", action="store_true",
-                            help="Read the secrets from standard input as UTF-8, in the type's order: one line "
-                            "each (an empty line leaves an optional one empty), and a note's content or backup "
-                            "codes take the rest of the input")
-    add_parser.add_argument("--file", metavar="PATH", help="The file to encrypt, for a --type document")
-    add_cred_parser = subparsers.add_parser("add-credential", help="Add a login (username and password, both as arguments; add --type credential asks for the password)")
+    add_cred_parser = subparsers.add_parser("add-credential", help="Add a login with its password as an argument, which stays in your shell history ('add credential' asks for it instead)")
     add_cred_parser.set_defaults(func=cmd_add_credential)
     add_cred_parser.add_argument("username", help="Username")
     add_cred_parser.add_argument("password", help="Password")
     add_cred_parser.add_argument("--note", help="Site/service note")
-    list_parser = subparsers.add_parser("list", help="List entries, each with its type and title")
-    list_parser.set_defaults(func=cmd_list)
-    list_parser.add_argument("--type", choices=sorted(ENTRY_TYPE_REGISTRY), help="Filter by entry type")
-    get_parser = subparsers.add_parser("get", help="Show one entry's fields by ID")
-    get_parser.set_defaults(func=cmd_get)
-    get_parser.add_argument("entry_id", help="Entry ID")
+    cli_items.register(subparsers, _item_command)
     gen_parser = subparsers.add_parser("generate", help="Generate a password or passphrase (no vault needed)")
     gen_parser.set_defaults(func=cmd_generate)
     gen_parser.add_argument("--length", type=int, help="Password length (default: 16)")
@@ -526,28 +386,39 @@ def main():
     gen_parser.add_argument("--words", type=int, help="Generate a passphrase with this many words instead")
     lock_parser = subparsers.add_parser("lock", help="Say that the vault is locked (every command locks it after it runs)")
     lock_parser.set_defaults(func=cmd_lock)
-    delete_parser = subparsers.add_parser("delete-vault", help="Delete the vault file after you confirm: yes/no, or with --secure, its file name")
+    delete_parser = subparsers.add_parser("delete-vault", help="Delete the vault file, but not its documents or snapshots, after you confirm: yes/no, or with --secure, its file name")
     delete_parser.set_defaults(func=cmd_delete_vault)
     delete_parser.add_argument("--secure", action="store_true", help="Use secure deletion (multiple overwrite passes)")
-    upgrade_parser = subparsers.add_parser("upgrade-vault", help="Re-encrypt the vault with a fresh salt and the Argon2 settings of --security-level (standard, the default, is what a new vault gets)")
+    upgrade_parser = subparsers.add_parser("upgrade-vault", help="Encrypt the vault and its documents again, with a fresh salt and the Argon2 settings of --security-level")
     upgrade_parser.set_defaults(func=cmd_upgrade_vault)
-    upgrade_parser.add_argument("--security-level", choices=["low", "standard", "high", "maximum"], help="Security level for upgrade (default: standard)")
-    backup_parser = subparsers.add_parser("backup", help="Copy the vault and its attachments into a new folder, then check the copy")
+    upgrade_parser.add_argument("--security-level", choices=["low", "standard", "high", "maximum"], help="How slow the key is to guess (default: standard, which a new vault gets, or what the vault has now if that is higher)")
+    change_parser = subparsers.add_parser("change-password", help="Change the master password, and encrypt the vault and its documents again")
+    change_parser.set_defaults(func=cmd_change_password)
+    change_parser.add_argument("--security-level", choices=["standard", "high", "maximum"], help="Also change how slow the key is to guess (default: as it is now)")
+    change_parser.add_argument("--remove-snapshots", action="store_true", help="Wipe earlier automatic snapshots, which open with the old password. Use it if someone may know that password")
+    backup_parser = subparsers.add_parser("backup", help="Copy the vault and its documents into a new folder, then check the copy")
     backup_parser.set_defaults(func=cmd_backup)
     backup_parser.add_argument("dest", help="Folder to create the backup in")
     list_backups_parser = subparsers.add_parser("list-backups", help="List the encrypted snapshots kept from earlier saves")
     list_backups_parser.set_defaults(func=cmd_list_backups)
-    restore_parser = subparsers.add_parser("restore", help="Put a snapshot listed by list-backups back as the vault")
+    restore_parser = subparsers.add_parser("restore", help="Put a snapshot listed by list-backups back as the vault (asks for the password it was made with, if you changed it since)")
     restore_parser.set_defaults(func=cmd_restore)
     restore_parser.add_argument("number", type=int, help="Backup number from list-backups")
     
     args = parser.parse_args()
+    cli_items.Stdin.active = args.password_stdin
     if args.vaultlist:
         return cmd_list_vaults(args)
     if not args.command:
         parser.print_help()
         return 1
-    return args.func(args)
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # a pipe would otherwise get the old Windows code page
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        print("Cancelled", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

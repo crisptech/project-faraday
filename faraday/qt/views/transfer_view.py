@@ -20,6 +20,7 @@ from ...transfer.archive import EXTENSION
 from ...vault.security import secure_delete_file
 from .. import theme
 from ..context import Page, page_layout
+from ..design.components import page_header
 from ..services.guard import CRITICAL
 from ..services.workers import run_async
 from ..widgets.common import Banner, Card, IconLabel, SecretLineEdit, alive, button, label
@@ -38,7 +39,7 @@ class ArchivePasswordDialog(FaradayDialog):
     def __init__(self, parent, filename: str, error: str = ""):
         super().__init__(parent, "Password needed", 420)
         self.password: Optional[bytes] = None
-        self.body.addWidget(label("Password needed", "title"))
+        self.body.addWidget(label("Password needed", "page"))
         self.body.addWidget(label(f"Enter the password for {filename}.", "muted", wrap=True))
         self.edit = SecretLineEdit("Password", caps_hint=True)
         self.edit.returnPressed.connect(self._ok)
@@ -58,7 +59,7 @@ class ExportPasswordDialog(FaradayDialog):
     def __init__(self, parent):
         super().__init__(parent, "Export encrypted archive", 460)
         self.password: Optional[bytes] = None
-        self.body.addWidget(label("Choose an archive password", "title"))
+        self.body.addWidget(label("Choose an archive password", "page"))
         self.body.addWidget(label(
             "The archive holds every item and document in this vault, encrypted with this password. "
             "It can be different from your master password. Without it the archive cannot be opened.",
@@ -88,7 +89,7 @@ class ExportPasswordDialog(FaradayDialog):
 class ImportPreviewDialog(FaradayDialog):
     def __init__(self, parent, path: str, result: importers.ImportResult):
         super().__init__(parent, "Import preview", 520)
-        self.body.addWidget(label("Ready to import", "title"))
+        self.body.addWidget(label("Ready to import", "page"))
         self.body.addWidget(label(f"{os.path.basename(path)}  ·  {importers.FORMATS[result.format]}", "muted"))
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
@@ -130,16 +131,16 @@ class TransferPage(Page):
         col = QVBoxLayout(content)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.SPACE["xl"])
-        head = QVBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(label("Import and export", "title"))
-        head.addWidget(label("Bring passwords in from another manager, or move this whole vault "
-                             "somewhere else in one encrypted file.", "muted", wrap=True))
+        head, _ = page_header(
+            "Import and export",
+            "Bring passwords in from another manager, or move this whole vault "
+            "somewhere else in one encrypted file.",
+            back=("Tools", lambda: ctx.navigate("tools")))
         col.addLayout(head)
 
         imp = Card(margins=20, spacing=12)
         row = QHBoxLayout()
-        row.addWidget(IconLabel("upload", 22, "accent"))
+        row.addWidget(IconLabel("upload", 22, "accent_text"))
         row.addWidget(label("Import", "heading"), 1)
         row.addWidget(button("Choose a file", "primary", "folder-open", self.start_import))
         imp.layout_.addLayout(row)
@@ -158,7 +159,7 @@ class TransferPage(Page):
 
         exp = Card(margins=20, spacing=12)
         row = QHBoxLayout()
-        row.addWidget(IconLabel("download", 22, "accent"))
+        row.addWidget(IconLabel("download", 22, "accent_text"))
         row.addWidget(label("Export", "heading"), 1)
         row.addWidget(button("Export encrypted archive", "primary", "lock", self.start_export))
         exp.layout_.addLayout(row)

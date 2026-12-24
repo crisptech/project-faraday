@@ -5,20 +5,22 @@ The only object the Qt GUI uses to touch a vault.
   (one thread, so operations never overlap) and reports back on the GUI thread.
 * Views get secret-free ``EntrySummary`` rows; secret values are read on
   demand with ``value()`` and never cached by the service.
+* Rows and health findings are worked out once and kept until the next change.
 * ``lock()`` clears everything immediately and emits ``locked``.
 """
 
 import os
+import threading
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, FrozenSet, List, Optional, Tuple
 
 from PySide6.QtCore import QObject, Signal
 
-from ... import recent
+from ... import breach, health, quick_unlock, recent
 from ...models.entry import BaseEntry
 from ...models.opaque_entry import OpaqueEntry
-from ...models.schema import REGISTRY, entry_subtitle, entry_title, is_secret, spec_for, to_text
+from ...models.schema import REGISTRY, entry_subtitle, entry_title, search_parts, spec_for, to_text
 from ...vault.crypto import get_argon2_params
 from ...vault.manager import VaultManager
 from .workers import VAULT_POOL, run_async
@@ -40,18 +42,19 @@ class EntrySummary:
     created: Optional[datetime]
     search_text: str
     opaque: bool = False
+    favorite: bool = False
+    tags: Tuple[str, ...] = ()
+    has_totp: bool = False
+    deleted: Optional[datetime] = None
+
+
+def _deleted_at(entry: BaseEntry) -> Optional[datetime]:
+    value = entry.raw.get("deleted_at") if isinstance(entry, OpaqueEntry) else entry.deleted_at
+    return datetime.fromisoformat(value) if entry.is_trashed else None
 
 
 def summarize(entry: BaseEntry) -> EntrySummary:
-    from ...models.schema import entry_matches  # noqa: F401  (same rules as search)
     spec = spec_for(entry)
-    parts = [entry_title(entry), entry_subtitle(entry)]
-    if spec:
-        parts.append(spec.label)
-        parts += [to_text(f, getattr(entry, f.key, None)) for f in spec.fields
-                  if f.searchable and not is_secret(spec.type_id, f)]
-    else:
-        parts.append(entry.get_entry_type())
     return EntrySummary(
         entry_id=entry.entry_id,
         type_id=entry.get_entry_type() if spec else "_opaque",
@@ -59,8 +62,12 @@ def summarize(entry: BaseEntry) -> EntrySummary:
         subtitle=entry_subtitle(entry),
         modified=getattr(entry, "modified", None),
         created=getattr(entry, "created", None),
-        search_text=" ".join(p for p in parts if p).lower(),
+        search_text="\n".join(search_parts(entry)).lower(),
         opaque=isinstance(entry, OpaqueEntry),
+        favorite=bool(spec and entry.favorite),
+        tags=tuple(entry.tags or ()) if spec else (),
+        has_totp=bool(spec and getattr(entry, "totp_secret", "")),
+        deleted=_deleted_at(entry),
     )
 
 
@@ -79,6 +86,15 @@ class VaultService(QObject):
         self.settings = settings
         self._manager: Optional[VaultManager] = None
         self._busy = 0
+        self._rows: Optional[List[EntrySummary]] = None
+        self._report: Optional[health.Report] = None
+        self._flags: Dict[str, FrozenSet[str]] = {}
+        self._breach: Optional[breach.Result] = None  # kept until the vault locks, never written down
+        self._breach_stop: Optional[threading.Event] = None
+
+    def _forget(self) -> None:
+        self._rows = self._report = None
+        self._flags = {}
 
     # ---------------------------------------------------------------- state
 
@@ -106,6 +122,8 @@ class VaultService(QObject):
 
         def done(result):
             finish()
+            if changes:
+                self._forget()
             if changes and self.is_unlocked:
                 self.entriesChanged.emit()
             if on_done:
@@ -124,6 +142,7 @@ class VaultService(QObject):
             auto_lock_seconds=None,  # the GUI tracks idle time itself
             backup_keep_recent=self.settings.backup_keep_recent,
             backup_keep_daily=self.settings.backup_keep_daily,
+            trash_days=self.settings.trash_days or None,
         )
 
     # ---------------------------------------------------------------- open / create / lock
@@ -135,15 +154,55 @@ class VaultService(QObject):
 
         def work():
             manager.unlock_vault()
+            try:
+                if quick_unlock.enabled(path):
+                    quick_unlock.password_used(path, manager.key_for_quick_unlock()[1])
+            except OSError:
+                pass  # a read-only app folder must not stop the vault from opening
             return manager
+        self._run(work, self._opened(on_done), on_error)
 
+    def open_with_hello(self, path: str, on_done: Done = None, on_error: Fail = None):
+        """Open ``path`` after a Windows Hello check instead of the master password."""
+        if self.is_unlocked:
+            self.lock("switch_vault")
+        manager, days = self._new_manager(path, b""), self.settings.hello_days
+
+        def work():
+            manager.unlock_with_key(*quick_unlock.vault_key(path, days))
+            return manager
+        self._run(work, self._opened(on_done), on_error)
+
+    def _opened(self, on_done: Done):
         def done(m):
             self._manager = m
             recent.add_recent(m.vault_path)
             self.unlocked.emit(m.vault_path)
             if on_done:
                 on_done(m.vault_path)
-        self._run(work, done, on_error)
+        return done
+
+    def hello_ready(self, path: Optional[str]) -> bool:
+        return bool(path) and quick_unlock.ready(path, self.settings.hello_days)
+
+    def enable_hello(self, on_done: Done = None, on_error: Fail = None):
+        """Turn on Windows Hello for the open vault. The caller has just checked the master password."""
+        m = self._manager
+        self._run(lambda: quick_unlock.enable(m.vault_path, *m.key_for_quick_unlock()), on_done, on_error)
+
+    def change_password(self, current: bytes, new: bytes, level: Optional[str], remove_snapshots: bool,
+                        on_done: Done = None, on_error: Fail = None):
+        """Change the master password. ``level`` None keeps the key strength. Turns Windows Hello off."""
+        m = self._manager
+
+        def work():
+            result = m.change_password(current, new, get_argon2_params(level) if level else None, remove_snapshots)
+            try:
+                quick_unlock.forget(m.vault_path)  # its copy of the key no longer opens the vault
+            except OSError:
+                pass  # and it is dropped the next time it is tried
+            return result
+        self._run(work, on_done, on_error, changes=True)
 
     def create(self, path: str, password: bytes, level: str = "standard",
                on_done: Done = None, on_error: Fail = None):
@@ -155,16 +214,12 @@ class VaultService(QObject):
             manager.create_vault(kdf_params=get_argon2_params(level))
             return manager
 
-        def done(m):
-            self._manager = m
-            recent.add_recent(m.vault_path)
-            self.unlocked.emit(m.vault_path)
-            if on_done:
-                on_done(m.vault_path)
-        self._run(work, done, on_error)
+        self._run(work, self._opened(on_done), on_error)
 
     def lock(self, reason: str = "manual") -> None:
         manager, self._manager = self._manager, None
+        self._forget()
+        self._forget_breach()
         if manager is not None and not manager.is_locked:
             manager.lock_vault(reason=reason)  # waits for any in-flight save
             self.locked.emit(reason)
@@ -174,12 +229,81 @@ class VaultService(QObject):
     def summaries(self, type_id: Optional[str] = None) -> List[EntrySummary]:
         if not self.is_unlocked:
             return []
-        entries = self._manager.list_entries(include_opaque=True)
-        rows = [summarize(e) for e in entries]
-        if type_id:
-            rows = [r for r in rows if r.type_id == type_id]
-        rows.sort(key=lambda r: (r.title or "").lower())
+        if self._rows is None:
+            rows = [summarize(e) for e in self._manager.list_entries(include_opaque=True)]
+            rows.sort(key=lambda r: (r.title or "").lower())
+            self._rows = rows
+        return [r for r in self._rows if not type_id or r.type_id == type_id]
+
+    def trash(self) -> List[EntrySummary]:
+        """Items in the trash, most recently deleted first."""
+        if not self.is_unlocked:
+            return []
+        rows = [summarize(e) for e in self._manager.list_trash()]
+        rows.sort(key=lambda r: r.deleted.isoformat() if r.deleted else "", reverse=True)
         return rows
+
+    def tags(self) -> Dict[str, int]:
+        """Every tag in use with its item count, sorted by name. Spellings that differ only by case are one tag."""
+        names: Dict[str, str] = {}
+        counts: Dict[str, int] = {}
+        for row in self.summaries():
+            for tag in row.tags:
+                key = tag.casefold()
+                names.setdefault(key, tag)
+                counts[key] = counts.get(key, 0) + 1
+        return {names[k]: counts[k] for k in sorted(names)}
+
+    def health(self) -> health.Report:
+        """Findings for the current contents (entry ids and reasons only)."""
+        if not self.is_unlocked:
+            return health.Report()
+        if self._report is None:
+            self._report = health.check(self._manager.list_entries(), breach=self._breach)
+            self._flags = {k: frozenset(v) for k, v in self._report.by_entry().items()}
+        return self._report
+
+    @property
+    def breach_running(self) -> bool:
+        return self._breach_stop is not None
+
+    def check_breaches(self, path: str, on_done: Done = None, on_error: Fail = None):
+        """Look the vault's passwords up in a downloaded list of leaked passwords. ``on_done(Report)``."""
+        self.cancel_breach_check()
+        passwords, stop = breach.passwords_of(self._manager.list_entries()), threading.Event()
+        self._breach_stop = stop
+
+        def done(result):
+            if stop.is_set() or not self.is_unlocked:
+                return
+            self._breach_stop, self._breach = None, result
+            self._forget()
+            self.entriesChanged.emit()
+            if on_done:
+                on_done(self.health())
+
+        def failed(exc):
+            if stop.is_set():
+                return
+            self._breach_stop = None
+            if on_error:
+                on_error(exc)
+        # Not on VAULT_POOL: a slow disk must not hold up saving.
+        run_async(lambda: breach.check(path, passwords, stop.is_set), done, failed)
+
+    def cancel_breach_check(self) -> None:
+        if self._breach_stop is not None:
+            self._breach_stop.set()
+            self._breach_stop = None
+
+    def _forget_breach(self) -> None:
+        self.cancel_breach_check()
+        self._breach = None
+
+    def flags(self, entry_id: str) -> FrozenSet[str]:
+        """The kinds of health finding that apply to one item."""
+        self.health()
+        return self._flags.get(entry_id, frozenset())
 
     def counts(self) -> Dict[str, int]:
         counts = {t: 0 for t in REGISTRY}
@@ -198,10 +322,6 @@ class VaultService(QObject):
             return ""
         return to_text(spec.field(key), getattr(entry, key, None))
 
-    def entries(self, type_id: str) -> List[BaseEntry]:
-        """Entries of one type, for health checks. Never hand these to widgets that keep them."""
-        return self._manager.list_entries(type_id) if self.is_unlocked else []
-
     def backups(self):
         m = self.manager
         return m.backups.list() if m and m.backups else []
@@ -216,9 +336,30 @@ class VaultService(QObject):
         m = self._manager
         self._run(lambda: (m.update_entry(entry), entry.entry_id)[1], on_done, on_error, changes=True)
 
+    # Deleting for good. The usual delete is move_to_trash.
     def delete(self, entry_id: str, on_done: Done = None, on_error: Fail = None):
         m = self._manager
         self._run(lambda: m.delete_entry(entry_id), on_done, on_error, changes=True)
+
+    def set_favorite(self, entry_id: str, favorite: bool, on_done: Done = None, on_error: Fail = None):
+        m = self._manager
+        self._run(lambda: m.set_favorite(entry_id, favorite), on_done, on_error, changes=True)
+
+    def clear_password_history(self, entry_id: str, on_done: Done = None, on_error: Fail = None):
+        m = self._manager
+        self._run(lambda: m.clear_password_history(entry_id), on_done, on_error, changes=True)
+
+    def move_to_trash(self, entry_id: str, on_done: Done = None, on_error: Fail = None):
+        m = self._manager
+        self._run(lambda: m.trash_entry(entry_id), on_done, on_error, changes=True)
+
+    def restore_entry(self, entry_id: str, on_done: Done = None, on_error: Fail = None):
+        m = self._manager
+        self._run(lambda: m.restore_entry(entry_id), on_done, on_error, changes=True)
+
+    def empty_trash(self, on_done: Done = None, on_error: Fail = None):
+        m = self._manager
+        self._run(lambda: m.empty_trash(), on_done, on_error, changes=True)
 
     def add_document(self, source: str, category: str, note: str, on_done: Done = None, on_error: Fail = None):
         m = self._manager
@@ -255,10 +396,17 @@ class VaultService(QObject):
         def done(count):
             if self._manager is m:
                 self._manager = None
+                self._forget()
+                self._forget_breach()
                 self.locked.emit("restored_backup")
             if on_done:
                 on_done(count)
         self._run(lambda: m.restore_backup(backup_path, password), done, on_error)
+
+    def check_snapshot_password(self, backup_path: str, password: bytes, on_done: Done = None, on_error: Fail = None):
+        """``on_done(True)`` if ``password`` is the one this snapshot was made with."""
+        m = self._manager
+        run_async(lambda: m is not None and m.snapshot_opens(backup_path, password), on_done, on_error)
 
     def verify_password(self, password: bytes, on_done: Done = None, on_error: Fail = None):
         m = self._manager

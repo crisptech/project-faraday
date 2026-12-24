@@ -1,5 +1,5 @@
-"""Every kind of entry through the CLI: `get` prints each type's own fields, and `list` names each entry by its
-title and summary without ever printing a secret. One entry of each type is made in the throwaway vault."""
+"""Every kind of entry through the CLI: `get` prints each type's own fields, with secrets only for `--show`, and
+`list` names each entry by its title and summary without ever printing a secret. One entry of each type is made in the throwaway vault."""
 
 import os
 import sys
@@ -86,7 +86,7 @@ def test_get_prints_every_types_own_fields(vault, monkeypatch, capsys):
                               "Medical notes: none", "Instructions: call first"],
     }
     for entry in entries:
-        out = _out(monkeypatch, capsys, path, "get", entry.entry_id)
+        out = _out(monkeypatch, capsys, path, "get", entry.entry_id, "--show")
         lines = expected[entry.get_entry_type()]
         for line in lines:
             assert line in out, f"{entry.get_entry_type()}: {line!r} not in\n{out}"
@@ -94,18 +94,30 @@ def test_get_prints_every_types_own_fields(vault, monkeypatch, capsys):
         assert "attachment-ref" not in out
 
 
+def test_get_hides_every_types_secrets_unless_asked(vault, monkeypatch, capsys):
+    path, entries = vault
+    for entry in entries:
+        type_id = entry.get_entry_type()
+        out = _out(monkeypatch, capsys, path, "get", entry.entry_id)
+        body = "\n".join(line for line in out.splitlines() if not line.startswith(("ID:", "Created:", "Modified:")))
+        for secret in SECRETS.get(type_id, ()):
+            assert secret not in body, f"get printed a secret of {type_id}"
+        assert ("(hidden)" in body) is (type_id in SECRETS)
+
+
 def test_list_names_each_entry_and_never_prints_a_secret(vault, monkeypatch, capsys):
     path, entries = vault
     out = _out(monkeypatch, capsys, path, "list")
-    assert out.count("Title: ") == len(entries)
-    for title in ("Title: github.com", "Title: Ada Lovelace", "Title: passport.pdf", "Title: HomeNet",
-                  "Title: Engine notes", "Title: cold wallet", "Title: maps", "Title: bank"):
+    lines = {line.split("  ", 1)[0]: line for line in out.splitlines() if "  " in line}
+    assert set(lines) == {e.entry_id for e in entries}  # one line for each entry
+    for entry in entries:
+        assert schema.entry_title(entry) in lines[entry.entry_id]
+    for title in ("github.com", "Ada Lovelace", "passport.pdf", "HomeNet", "Engine notes", "cold wallet", "maps", "bank"):
         assert title in out, f"{title!r} not in\n{out}"
     # a summary names the entry: a document says what it is and how big
-    assert "Summary: ID / Driver License  2.0 KB" in out
-    # the ids and timestamps are not the entry's own text
-    body = "\n".join(line for line in out.splitlines()
-                     if not line.startswith(("ID:", "Created:", "Modified:")))
+    assert "ID / Driver License · 2.0 KB" in out
+    # the ids are not the entry's own text
+    body = "\n".join(line.split("  ", 1)[-1] for line in out.splitlines())
     for type_secrets in SECRETS.values():
         for secret in type_secrets:
             assert secret not in body, f"list printed a secret: {secret!r}"

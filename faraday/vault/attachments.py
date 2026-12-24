@@ -4,18 +4,48 @@ Uses HKDF for per-file key derivation from vault master key.
 """
 
 import os
+import re
 import uuid
 import hashlib
-from typing import Optional, Tuple
+from typing import Any, Dict, Iterator, Tuple
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.backends import default_backend
-from cryptography.exceptions import InvalidTag
 
+from .atomic import atomic_write_bytes
+from .errors import VaultLockedError
 from .security import secure_delete_file
 
 NONCE_LENGTH = 12  # 96 bits for AES-GCM
+_REFERENCE = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def is_reference(value: Any) -> bool:
+    return isinstance(value, str) and _REFERENCE.fullmatch(value) is not None
+
+
+def find_references(value: Any) -> Iterator[str]:
+    """Every string anywhere inside ``value`` that has the form of a file reference."""
+    if is_reference(value):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from find_references(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from find_references(item)
+
+
+def swap_references(value: Any, new: Dict[str, str]) -> Any:
+    """A copy of ``value`` with every reference listed in ``new`` replaced."""
+    if isinstance(value, str):
+        return new.get(value, value)
+    if isinstance(value, dict):
+        return {key: swap_references(item, new) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [swap_references(item, new) for item in value]
+    return value
 
 
 class AttachmentStorage:
@@ -32,6 +62,9 @@ class AttachmentStorage:
         self.master_key = master_key
         os.makedirs(attachments_dir, exist_ok=True)
     
+    def path(self, file_uuid: str) -> str:
+        return os.path.join(self.attachments_dir, f"{file_uuid}.enc")
+
     def _derive_file_key(self, file_uuid: str) -> bytes:
         """Derive per-file key using HKDF.
         
@@ -41,6 +74,8 @@ class AttachmentStorage:
         Returns:
             Derived 32-byte key for file encryption
         """
+        if not any(self.master_key):  # wiped by a lock; never encrypt with a key of zeros
+            raise VaultLockedError("Vault is locked")
         info = f"faraday_attachment_{file_uuid}".encode('utf-8')
         hkdf = HKDF(
             algorithm=hashes.SHA256(),
@@ -110,10 +145,7 @@ class AttachmentStorage:
         nonce, ciphertext = self.encrypt_file(file_data, file_uuid)
         
         # Store encrypted file (nonce + ciphertext)
-        file_path = os.path.join(self.attachments_dir, f"{file_uuid}.enc")
-        with open(file_path, 'wb') as f:
-            f.write(nonce)
-            f.write(ciphertext)
+        atomic_write_bytes(self.path(file_uuid), nonce + ciphertext, overwrite=False)
         
         return file_uuid, file_hash
     
@@ -130,7 +162,7 @@ class AttachmentStorage:
             FileNotFoundError: If file doesn't exist
             InvalidTag: If decryption/authentication fails
         """
-        file_path = os.path.join(self.attachments_dir, f"{file_uuid}.enc")
+        file_path = self.path(file_uuid)
         if not os.path.exists(file_path):
             raise FileNotFoundError(f"Attachment file not found: {file_uuid}")
         
@@ -142,6 +174,10 @@ class AttachmentStorage:
         
         return self.decrypt_file(nonce, ciphertext, file_uuid)
     
+    def discard_file(self, file_uuid: str) -> None:
+        """Remove a file whose key is about to be thrown away. Overwriting it would only take time."""
+        os.remove(self.path(file_uuid))
+
     def delete_file(self, file_uuid: str) -> bool:
         """Delete encrypted file with secure deletion.
         
@@ -151,7 +187,7 @@ class AttachmentStorage:
         Returns:
             True if file was deleted, False if not found
         """
-        file_path = os.path.join(self.attachments_dir, f"{file_uuid}.enc")
+        file_path = self.path(file_uuid)
         if not os.path.exists(file_path):
             return False
         

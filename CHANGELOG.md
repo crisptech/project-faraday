@@ -4,11 +4,110 @@ All entries are newest-first. Project Faraday is developed and maintained by Cri
 
 ## Unreleased
 
-- Changed: the README and `faraday --help` now say what each command does. The vault list's help said it lists the folder you run from, while it always listed the vaults folder; `unlock`, `lock`, `generate`, `delete-vault`, `upgrade-vault`, `backup`, `list-backups` and `restore` now name what they do (and `lock` says the vault locks itself after every command), the README's Features list no longer describes ten entry types as two, and its second "relative path" example showed the same command as the first: it now shows a path with a folder in it, which is how the command reads one. Contributed by [@dongheun89](https://github.com/dongheun89).
+- `faraday --help` and the README now say what each command does. `--vault` explains where a bare name is looked for, `--vaultlist` names the folder it lists, `unlock` says it only checks the password, `delete-vault` says what it asks and what it leaves in place, and the README has a working example of a vault in another folder. Contributed by [@dongheun89](https://github.com/dongheun89) in [#7](https://github.com/crisptech/project-faraday/pull/7).
 
-- Added: `faraday add --type TYPE` makes an entry of any type from the command line, driven by the type's own schema (`--field name=value`, repeatable, with the same validation and messages the window shows). A secret is never taken as an argument: it is asked for at a hidden prompt, or read from standard input with `--secret-from-stdin`, so it never reaches the shell's history or the process list. `--secret-from-stdin` reads UTF-8 whatever the console's code page, drops a byte-order mark, gives each one-line secret one line, and gives a secure note's content or backup codes the rest of the input; lines left over are refused, not dropped. At a terminal it uses the hidden prompts. The README lists each type's `--field` names and the order secrets are read in. A wrong type, field or file, or a field given twice, is refused before the master password is asked for. `faraday add --type document --file PATH` encrypts a file into the vault, refusing one over the document size limit. `add-crypto` and `add-credential` are unchanged. Contributed by [@dongheun89](https://github.com/dongheun89) in [#6](https://github.com/crisptech/project-faraday/pull/6).
-- Fixed: `faraday get` and `faraday list` show the fields of every entry type, not only crypto and logins. `get` walks the type's own schema (a card's holder, expiry and CVV, a Wi-Fi network's SSID and security, an API key's service and environment, a document's name and size), keeps printing secrets, and skips an attachment's stored reference. `list` names each entry by its title and summary (`Title:` and `Summary:` lines) and prints no secret beyond a card's last four digits. If a script reads `list`, note that its `Address:` and `Username:` lines are gone: an address or username is now in the `Title:` or `Summary:` line. Contributed by [@dongheun89](https://github.com/dongheun89) in [#5](https://github.com/crisptech/project-faraday/pull/5).
-- Changed: Pure Tech is now Crisp Tech. The license, author details and about text name Crisp Tech, and links point to github.com/crisptech, where the project now lives (old links still forward). The About page links to the new address.
+## Version 4.1.0 - December 23, 2026
+
+A security release: change your master password, print an emergency sheet, check for leaked passwords offline, and make Faraday's memory harder to read for other programs. Vaults keep the same format (version 1), and 4.0 opens them too.
+
+### New
+- Change your master password in Settings > Security, or with `faraday change-password`. It also works for vaults that hold documents: every document is encrypted again and read back before the vault switches over in a single step. If the PC loses power halfway, either the old password or the new one works, with everything in place.
+- When you change it, you choose what happens to earlier snapshots. Keep them (restoring one asks for the password it was made with) or remove them, for when someone may know the old password.
+- Emergency sheet (Tools > Backups): a one-page PDF to print that says where your vault is and how to open it, with empty lines to write the master password on by hand. Faraday never puts the password or any item in the file.
+- Check for leaked passwords (Tools > Vault health, or `faraday health --breach-file`). It compares your passwords with a list from Have I Been Pwned that you download yourself, about 92 GB. Nothing is sent anywhere, and the result is forgotten when the vault locks.
+
+### Safer while it runs
+- On Windows, ordinary programs can no longer open `Faraday.exe` or `faraday-cli.exe` to read their memory. SECURITY.md lists what this does not stop.
+- The master password is wiped from memory as soon as the vault is open. In our test, the copies another program could find in an open Faraday went from 1 to 0.
+- Locking now overwrites the vault's key itself. Before, it overwrote a copy.
+- If Faraday crashes, the report Windows makes leaves out the memory that holds your vault.
+
+### Changed
+- `faraday upgrade-vault` works for vaults with documents, and no longer lowers a "high" or "maximum" vault to "standard" unless you ask for that level.
+- Document files are now written the same crash-safe way as the vault.
+
+### Fixed
+- Dialogs no longer squash or cut off their text on small screens or when an error message appears.
+- SECURITY.md no longer claims support for XChaCha20. Faraday has always used AES-256-GCM; the other code was never used and is gone.
+
+## Version 4.0.1 - December 23, 2026
+
+Fixes ways the window could come back from the notification area looking normal but ignoring every click. Vaults and settings are unchanged.
+
+### Fixed
+- When a prompt is waiting for an answer, opening Faraday from the notification area, or clicking the blocked window, now brings that prompt forward. Before, the main window came forward and the prompt could stay out of sight.
+- A prompt that ended up hidden or outside the screen is shown on the window again.
+- Pressing the quick access shortcut while it asks for your PIN keeps the prompt in front. It used to close quick access and leave the prompt behind, which blocked the main window.
+- If Windows still blocks the window when no prompt is open, Faraday unblocks it.
+- A maximised window is still maximised after a trip to the notification area, or when you start Faraday a second time.
+
+### New
+- A small diagnostic log, `faraday.log`, helps find out why the app misbehaved (About > Open log folder). It holds no vault names, paths, item titles or secrets.
+
+## Version 4.0.0 - December 23, 2026
+
+A new look, a faster way to reach your passwords, and the everyday features 3.0 was missing. Vaults keep the same format (version 1), so 3.0.0 vaults open as they are.
+
+### New look
+- Two new flagship themes, Copper dark and Copper light, with a new icon and the IBM Plex typeface. All 13 earlier themes are still there and work with the new layout.
+- One window with its own title bar: vault switcher, search, generator and lock are always in reach. Windows Snap Layouts, resizing and maximising work as usual.
+- A shorter sidebar: Home, Favourites, All items, the item types you use, your tags, Trash, Tools and Settings.
+- Home replaces Overview: favourites, recent changes and a short health summary. The offer to set an action PIN waits there instead of popping up after the first unlock.
+- Lists show a coloured tile, star and badges (2FA, weak, reused) for each item, with copy buttons under the mouse, and sort by name, last change or date added.
+- The search palette (Ctrl+K) matches. Shift+Enter still copies the main secret; Ctrl+Enter now copies the two-factor code and Alt+Enter the username.
+- Every page fits the smallest window (900 px wide) at every text size: the item list narrows, item details stack, cards and theme previews wrap, and long addresses and passwords break instead of running off the side.
+
+### Quick access (Windows)
+- Press Alt+Shift+Space in any app to search your vault. Enter copies the password, Ctrl+Enter the two-factor code, Alt+Enter the username, the same keys as in the search palette. It only copies; it never types into other windows. Change the shortcut or turn it off in Settings.
+- New setting: keep Faraday running in the notification area when the window is closed. The vault still locks.
+
+### Organise
+- Favourites, tags and custom fields (plain or secret) on every item type.
+- Two-factor codes on logins, next to the password. Separate two-factor items still work.
+- Trash: deleted items stay for 30 days (configurable) and can be restored.
+- Password history: the last 10 passwords of a login, with dates.
+
+### Easier to use
+- Ctrl+C in a list copies the item's password or other main secret, with the same PIN check as the copy button.
+- Closing an editor with unsaved changes asks before dropping them, and a failed save scrolls to the first problem.
+- "Save anyway" covers only the warnings you were shown. Change a field and it is checked again.
+- After you delete an item, the next one is selected. A filter that finds nothing says so and offers to clear it.
+- "Change" and "Add code" in Vault health open the editor right there, so you stay on the list of things to fix. Reused passwords name the item they are shared with.
+- Keyboard focus is visible on every control, every control has a name for screen readers, and input outlines meet 3:1 contrast in every theme.
+- Password strength uses the same words everywhere: under 50 bits is Weak, in the generator, item details, health and threat model.
+
+### Security
+- Unlock with Windows Hello (off by default, set per vault). The master password is asked for again every 14 days (configurable), after 3 failed checks, and when the vault's key changes. SECURITY.md explains what it stores.
+- Vault health runs offline and finds weak, common, reused and old passwords, expired and expiring cards, and logins without a two-factor code.
+- "Hide Faraday from screenshots" now also covers dialogs and quick access.
+
+### Command line
+- `faraday add <type>` and `faraday edit` work with every item type, and there are new commands `rm`, `restore-item`, `totp` and `health`. `list`, `get`, `totp` and `health` can print JSON. `--password-stdin` is for scripts.
+- `faraday add --type TYPE --field name=value` adds an item of any type with the same flags for every type, next to `faraday add <type>`. Secrets are never taken as arguments: they are asked for at hidden prompts, or read as UTF-8 from standard input with `--secret-from-stdin`, and lines left over are refused. `--type document --file PATH` encrypts a file. The README lists the field names and the order secrets are read in. Contributed by [@dongheun89](https://github.com/dongheun89) in [#6](https://github.com/crisptech/project-faraday/pull/6).
+- A wrong type, field or file is refused before the master password is asked for.
+- `faraday get` and `faraday list` cover the fields of every item type, not only crypto and logins, and `get` indents the later lines of a long value under its label. Contributed by [@dongheun89](https://github.com/dongheun89) in [#5](https://github.com/crisptech/project-faraday/pull/5).
+- Changed: `faraday get` hides secrets. Use `--show` to print them or `--field password` for one value. `faraday list` prints one line per item.
+- The command line now follows the trash and backup settings of the app.
+
+### Install
+- `Faraday-<version>-Setup.exe` installs for your user without admin rights and upgrades 3.0.0 in place. There is also a portable zip that keeps its settings next to the exe. Both include `faraday-cli.exe`. They replace `install.ps1` and `uninstall.ps1`.
+
+### Speed
+Measured against 3.0.0 on the same PC with a 1,000 item vault (13 alternating runs, median, drawn off screen, minimal key derivation): unlock to usable window 34% faster (213 to 140 ms), opening a list 11% faster (51 to 45 ms). Starting takes the same time (670 and 679 ms). Showing the next item takes 17.3 ms instead of 16.3 ms, filtering 6.9 ms instead of 6.5 ms, and memory use is 3.5 MB higher (85 MB).
+
+### Fixed
+- Faraday no longer crashes while closing after you copied a username or other text that is not secret.
+- Closed editors and password prompts are removed from memory. They used to stay, with whatever was typed into them, until Faraday was closed.
+- Editing an item no longer removes spaces at the start or end of its password.
+- Changing an unrelated setting no longer redraws the whole app (about 190 ms each time).
+- Starting Faraday a second time brings the open window forward without loading everything first.
+
+### If you also use 3.0.0 on the same vault
+- It keeps all the new data, but does not know what it means: items in the trash appear as normal items, deleting there is permanent, and password changes there add no history.
+
+### Project
+- Faraday is now published under the Crisp Tech name (was Pure Tech): copyright, About and unlock screens, the Start Menu shortcut and links to the repository at github.com/crisptech/project-faraday. Settings, vaults and pinned shortcuts are unaffected.
+- README: the opening now states what Faraday does not protect against (malware, keyloggers, reading memory while the vault is open), and "enterprise-grade" and "provably strong" are gone.
 
 ## Version 3.0.0 - October 29, 2026
 

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QPushButton, QScrollArea, QSlider, QToolButton, QWidget,
 )
 
+from faraday import quick_unlock
 from faraday.models.schema import REGISTRY
 
 pytestmark = pytest.mark.qt
@@ -511,15 +512,17 @@ def test_sidebar_names_are_not_shortened_at_normal_size(gui, qtbot):
 # ---------------------------------------------------------------- dialogs on a small screen
 
 @pytest.mark.parametrize("scale", (1.0, 1.4))
-@pytest.mark.parametrize("name", ("create", "change"))
-def test_long_dialogs_are_not_squashed_on_a_small_screen(gui, qtbot, name, scale):
+@pytest.mark.parametrize("name", ("create", "change", "change-with-hello"))
+def test_long_dialogs_are_not_squashed_on_a_small_screen(gui, qtbot, hello, name, scale):
     """Qt opens a dialog at no more than two thirds of the screen's height (here 800 pixels), however much it holds."""
     from faraday.qt.views.change_password import ChangePasswordDialog
     from faraday.qt.views.unlock_view import CreateVaultDialog
     ctx, window = gui
     _login(ctx, qtbot, "Mail")
     _scale(ctx, scale)
-    dlg = {"create": CreateVaultDialog, "change": ChangePasswordDialog}[name](window, ctx)
+    if name == "change-with-hello":  # one more line of text
+        quick_unlock.enable(ctx.service.path, *ctx.service.manager.key_for_quick_unlock())
+    dlg = (CreateVaultDialog if name == "create" else ChangePasswordDialog)(window, ctx)
     dlg.show()
     dlg._fail("Something went wrong, and this explains it at some length so that it takes more than one line.")
     qtbot.wait(50)

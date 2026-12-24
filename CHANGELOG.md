@@ -5,6 +5,7 @@ All entries are newest-first. Project Faraday is developed and maintained by Cri
 ## Unreleased
 
 - `faraday --help` and the README now say what each command does. `--vault` explains where a bare name is looked for, `--vaultlist` names the folder it lists, `unlock` says it only checks the password, `delete-vault` says what it asks and what it leaves in place, and the README has a working example of a vault in another folder. Contributed by [@dongheun89](https://github.com/dongheun89) in [#7](https://github.com/crisptech/project-faraday/pull/7).
+- Fixed: the dialog for changing the master password could squash its text on a small screen with large text and Windows Hello on.
 
 ## Version 4.1.0 - December 23, 2026
 

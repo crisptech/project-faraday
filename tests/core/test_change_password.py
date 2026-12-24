@@ -356,13 +356,17 @@ def test_stopping_at_any_disk_step_leaves_exactly_one_working_password(
         vm.change_password(works[0], b"third", remove_snapshots=True)
         _check(vm, docs)
         vm.lock_vault()
-        return faults.count, works[0]
+        return faults.count, works[0], error
 
-    total, works = run(None)
+    total, works, _error = run(None)
     assert works == NEW and total > 10
-    outcomes = [run(at)[1] for at in range(total)]
-    assert outcomes[0] == PASSWORD
-    assert set(outcomes[outcomes.index(NEW):]) == {NEW}  # one commit point, never back
+    # Some errors rightly stop nothing: on Linux and macOS folders are flushed too, which not every drive can do.
+    outcomes = [password for _count, password, error in map(run, range(total)) if error is not None]
+    assert outcomes[0] == PASSWORD and len(outcomes) > 10
+    if dead:
+        assert set(outcomes[outcomes.index(NEW):]) == {NEW}  # one commit point, never back
+    else:
+        assert set(outcomes) == {PASSWORD}  # an error that is reported changed nothing
 
 
 def test_the_old_derivation_settings_are_not_the_new_key(filled):

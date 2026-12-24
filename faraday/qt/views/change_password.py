@@ -15,14 +15,14 @@ KEEP, REMOVE = False, True
 
 class ChangePasswordDialog(FaradayDialog):
     def __init__(self, parent, ctx, hello_changed=lambda: None):
-        super().__init__(parent, "Change master password", 500)
+        super().__init__(parent, "Change master password", 600)  # wide and short of words: it has to fit a low screen
         self.ctx = ctx
         self._hello_changed = hello_changed  # called once Windows Hello is on again, after this dialog has closed
         self._working = False
         self.body.addWidget(label("Change master password", "page"))
         self.body.addWidget(label(
-            "The vault and every document in it are encrypted again. There is no way to recover a forgotten "
-            "master password, so write the new one down somewhere safe.", "muted", wrap=True))
+            "Encrypts the vault and every document again. Nobody can recover a forgotten master password, "
+            "so write the new one down.", "muted", wrap=True))
 
         self.current = SecretLineEdit("Current master password", caps_hint=True)
         self.new = SecretLineEdit("New master password", meter=True)
@@ -55,10 +55,10 @@ class ChangePasswordDialog(FaradayDialog):
             self.body.addWidget(self.snapshots)
         else:
             self.snapshots.hide()
-        notes = "Full backups and exports you made earlier keep the password they were made with."
+        notes = "Earlier full backups and exports keep their old password."
         self._hello = quick_unlock.enabled(ctx.service.path)
         if self._hello:
-            notes += " Windows Hello is turned off for this vault, and you can turn it on again right after."
+            notes += " Windows Hello turns off, and you can turn it on again right after."
         self.body.addWidget(label(notes, "small", wrap=True))
 
         self.error = label("", "error", wrap=True)

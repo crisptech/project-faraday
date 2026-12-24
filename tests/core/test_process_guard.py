@@ -101,9 +101,34 @@ def _rights(pid):
     return got
 
 
+@pytest.fixture
+def ordinary_program():
+    """Switches off this process's right to debug any program. Only an administrator has it (GitHub's test
+    machines run as one), and protect() does not claim to stop those."""
+    class Privileges(ctypes.Structure):
+        _fields_ = [("count", ctypes.c_uint32), ("luid", ctypes.c_uint32 * 2), ("attributes", ctypes.c_uint32)]
+    advapi32, kernel32 = ctypes.WinDLL("advapi32"), ctypes.WinDLL("kernel32")
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    advapi32.OpenProcessToken.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.AdjustTokenPrivileges.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32,
+                                               ctypes.c_void_p, ctypes.c_void_p]
+    token, wanted, before, size = ctypes.c_void_p(), Privileges(1), Privileges(), ctypes.c_uint32()
+    assert advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x28, ctypes.byref(token))
+    assert advapi32.LookupPrivilegeValueW(None, "SeDebugPrivilege", ctypes.byref(wanted.luid))
+    try:
+        assert advapi32.AdjustTokenPrivileges(token, False, ctypes.byref(wanted), ctypes.sizeof(before),
+                                              ctypes.byref(before), ctypes.byref(size))
+        yield
+        if before.count:
+            advapi32.AdjustTokenPrivileges(token, False, ctypes.byref(before), 0, None, None)
+    finally:
+        kernel32.CloseHandle(token)
+
+
 @windows
 @pytest.mark.parametrize("guarded", [False, True])
-def test_another_program_cannot_read_the_memory(guarded):
+def test_another_program_cannot_read_the_memory(ordinary_program, guarded):
     child = subprocess.Popen([sys.executable, "-c", CHILD, str(REPO), "1" if guarded else "0"],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:

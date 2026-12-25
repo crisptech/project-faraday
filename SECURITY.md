@@ -185,7 +185,7 @@ Items in the trash and earlier passwords stay in the vault, encrypted like every
 
 ### Import and Export
 
-- Exports from other password managers are plain text. After importing one, Faraday offers to securely delete the file.
+- Exports from other password managers are plain text. After importing one, Faraday offers to securely delete the file, unless it still holds something that could not be imported. On an SSD or USB stick, traces can remain.
 - Faraday never writes secrets to an unencrypted file. Its only full export is a `.faraday` archive protected by a password you choose (Argon2id and AES-256-GCM, the same as the vault).
 
 ## Best Practices

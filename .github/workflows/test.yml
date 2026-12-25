@@ -1,3 +1,4 @@
+# macOS is tested in test-macos.yml.
 name: Tests
 
 on:
@@ -22,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
         python: ["3.10", "3.13"]
     env:
       QT_QPA_PLATFORM: offscreen

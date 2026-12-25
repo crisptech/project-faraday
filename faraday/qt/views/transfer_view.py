@@ -27,8 +27,10 @@ from ..widgets.common import Banner, Card, IconLabel, SecretLineEdit, alive, but
 from ..widgets.dialogs import BusyDialog, FaradayDialog, confirm, message
 
 SOURCES = (
-    ("Bitwarden", "Export from Bitwarden as .json or .csv (unencrypted), then import it here."),
-    ("KeePass and KeePassXC", "Export as .xml (KeePass 2) or .csv (KeePass, KeePassXC)."),
+    ("Browsers", "Chrome, Edge, Firefox and other browsers: export the saved passwords as a .csv file."),
+    ("Bitwarden", "Export as .json, which holds more than .csv. Choose the unencrypted one."),
+    ("KeePass", "KeePass 2: export as .xml. KeePassXC: export as .csv."),
+    ("Other managers", "1Password, LastPass, Dashlane, Proton Pass and Apple Passwords: export as .csv."),
     ("Faraday", "A .faraday archive, or another .vault file. You will need its password."),
 )
 
@@ -86,6 +88,19 @@ class ExportPasswordDialog(FaradayDialog):
         self.error.show()
 
 
+def _some(texts) -> str:
+    return "; ".join(texts[:4]) + (f"; and {len(texts) - 4} more" if len(texts) > 4 else "")
+
+
+def _carried(result: importers.ImportResult) -> str:
+    """What the items bring along, so something missing shows before the import."""
+    names = {"notes": "notes", "codes": "two-factor codes", "tags": "tags", "favourites": "a favourite mark"}
+    parts = [f"{names[key]} on {n}" for key, n in result.carries().items() if n]
+    if not parts:
+        return ""
+    return f"With {', '.join(parts[:-1])}{' and ' if parts[:-1] else ''}{parts[-1]}."
+
+
 class ImportPreviewDialog(FaradayDialog):
     def __init__(self, parent, path: str, result: importers.ImportResult):
         super().__init__(parent, "Import preview", 520)
@@ -105,14 +120,19 @@ class ImportPreviewDialog(FaradayDialog):
         card.layout_.addLayout(grid)
         if not result.entries:
             card.layout_.addWidget(label("Nothing new to import.", "muted"))
+        self.carries = label(_carried(result), "muted", wrap=True)
+        self.carries.setVisible(bool(self.carries.text()))
+        card.layout_.addWidget(self.carries)
         self.body.addWidget(card)
         if result.duplicates:
             self.body.addWidget(Banner(f"{len(result.duplicates)} item(s) are already in this vault and will be skipped.",
                                        "info"))
         if result.skipped:
-            shown = "; ".join(result.skipped[:4]) + ("; ..." if len(result.skipped) > 4 else "")
-            self.body.addWidget(Banner(f"{len(result.skipped)} item(s) cannot be imported: {shown}", "warning",
-                                       "triangle-alert"))
+            self.body.addWidget(Banner(f"{len(result.skipped)} item(s) cannot be imported: {_some(result.skipped)}",
+                                       "warning", "triangle-alert"))
+        if result.stays:
+            self.body.addWidget(Banner(f"Faraday cannot import these, so they stay in the file: {_some(result.stays)}",
+                                       "warning", "triangle-alert"))
         self.add_button("Cancel", "ghost", self.reject)
         ok = self.add_button(f"Import {len(result.entries)} item{'s' if len(result.entries) != 1 else ''}",
                              "primary", self.accept, default=True)
@@ -228,20 +248,29 @@ class TransferPage(Page):
         def done(count):
             self._hide_busy()
             self.ctx.toast(f"Imported {count} item{'s' if count != 1 else ''}")
-            if alive(self) and not encrypted and confirm(
-                    self.window(), "Delete the export file?",
-                    f"{os.path.basename(path)} holds your passwords in plain text. Securely delete it now? "
-                    "It is overwritten before removal, so it cannot be recovered.",
-                    "Securely delete", danger=True, cancel_text="Keep it"):
-                if secure_delete_file(path):
-                    self.ctx.toast("Export file securely deleted")
-                else:
-                    message(self.window(), "Could not delete the file", path, "warning")
+            if alive(self) and not encrypted:
+                self._offer_delete(path, result.skipped + result.stays)
 
         def failed(exc):
             self._hide_busy()
             message(self.window(), "Import failed", f"Nothing was added. {exc}", "error")
         self.ctx.service.import_entries(result.entries, result.attachments, done, failed)
+
+    def _offer_delete(self, path: str, only_there):
+        """A plain-text export should not stay around, unless it holds something Faraday could not take."""
+        name = os.path.basename(path)
+        if only_there:
+            message(self.window(), "Keep the export file for now",
+                    f"These are only in {name}: {_some(only_there)}. Save them elsewhere, then delete the file: "
+                    "it holds your passwords in plain text.", "warning")
+        elif confirm(self.window(), "Delete the export file?",
+                     f"{name} holds your passwords in plain text. Securely delete it now? It is overwritten first. "
+                     "On an SSD or USB stick, traces can still remain.",
+                     "Securely delete", danger=True, cancel_text="Keep it"):
+            if secure_delete_file(path):
+                self.ctx.toast("Export file deleted")
+            else:
+                message(self.window(), "Could not delete the file", path, "warning")
 
     # ---------------------------------------------------------------- export
 

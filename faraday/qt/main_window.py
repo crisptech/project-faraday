@@ -114,6 +114,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.shell)
         self.stack.setCurrentWidget(self.shell)
         self.shell.navigate("overview")
+        self.shell.sidebar.focus_active()
         self.idle.set_minutes(self.ctx.settings.auto_lock_minutes)
         self._update_tray()
         self.title_bar.set_vault(self._vault_title())

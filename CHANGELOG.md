@@ -2,6 +2,18 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Version 4.2.0 - December 24, 2026
+
+Quick access can type a login into another app instead of copying it. Vaults keep the same format (version 1), and nothing changes until you turn it on.
+
+- **Auto-type (Windows, off by default)**: turn it on in Settings, Quick access. Then press Tab in quick access to switch from copying to typing. Enter types the password, Alt+Enter the username, Ctrl+Enter the two-factor code, and Shift+Enter the username, Tab and the password.
+- It names the program and window it types into before you press Enter, asks for the action PIN as copying does, and never presses Enter for you.
+- It stops if another window comes to the front, a key is held down or the vault locks. It does not type into Faraday itself, into programs that run as administrator, or text with several lines.
+- Typing keeps a secret off the clipboard, but a keylogger can record it like your own typing. SECURITY.md lists the limits.
+- Tested by typing 100 random strings with symbols, accents and emoji into another program's window: 100 of 100 arrived exactly right. A sign-in page in Edge was filled in correctly too.
+- After unlocking or creating a vault, the keyboard starts on Home. Before, it could start on Trash or nowhere, and adding an item could lose it.
+- Tab goes through the sidebar from top to bottom. Before, Trash, Tools and Settings came before Home.
+
 ## Version 4.1.1 - December 24, 2026
 
 A maintenance release: the vault's snapshots and documents are as private as the vault, and the encryption libraries are up to date. Vaults keep the same format (version 1), and 4.1.0 opens them too.

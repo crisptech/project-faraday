@@ -244,7 +244,7 @@ QLineEdit:hover, QPlainTextEdit:hover, QSpinBox:hover, QComboBox:hover { border-
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus { border: 1px solid $accent; }
 QLineEdit[invalid="true"], QPlainTextEdit[invalid="true"] { border: 1px solid $danger; }
 QLineEdit:read-only { background: $surface_alt; }
-QComboBox:disabled { color: $text_muted; border-color: $border; }
+QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled { color: $text_muted; border-color: $border; }
 QLineEdit QToolButton { background: transparent; border: none; padding: 0; min-height: 0; }
 QLineEdit[scale="large"] { padding: 0 44px 0 14px; min-height: 42px; font-size: ${fs_heading}px; border-radius: ${r_row}px; }
 QPushButton[scale="large"] { min-height: 40px; font-size: ${fs_value}px; border-radius: ${r_row}px; }
@@ -257,6 +257,9 @@ QCheckBox::indicator, QRadioButton::indicator { width: 16px; height: 16px; }
 QCheckBox::indicator { border: 1px solid $text_muted; border-radius: 4px; background: $surface; }
 QCheckBox::indicator:checked { background: $accent; border-color: $accent; image: url($check_icon); }
 QCheckBox:focus { color: $accent_text; }
+QCheckBox:disabled { color: $text_muted; }
+QCheckBox::indicator:disabled { border-color: $border; }
+QCheckBox::indicator:checked:disabled { background: $text_muted; border-color: $text_muted; }
 QRadioButton::indicator { border: 1px solid $text_muted; border-radius: 9px; background: $surface; }
 QRadioButton::indicator:checked { background: $surface; border: 5px solid $accent; border-radius: 9px; width: 8px; height: 8px; }
 QSlider::groove:horizontal { height: 4px; background: $border; border-radius: 2px; }

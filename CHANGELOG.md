@@ -2,6 +2,19 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Version 4.2.1 - December 25, 2026
+
+Imports from browsers and other password managers no longer lose anything without saying so. Vaults keep the same format (version 1).
+
+**If you imported from one of these programs before**, some details may be missing in your vault. If you still have the export, import it again: an item that lacked notes, a name or a two-factor secret is added again, complete, next to the old one. An item that only lacks its folder, tags or favourite mark counts as already there and is skipped.
+
+- **Fixed**: `.csv` exports from Chrome, Edge, Firefox, 1Password, LastPass, Dashlane, Proton Pass and Apple Passwords were read as if they came from KeePass, and what did not fit was dropped. Lost were notes (Chrome, Edge, LastPass, Dashlane, Proton Pass), two-factor secrets (1Password, Dashlane, Apple Passwords), names (Chrome, Edge, LastPass, Proton Pass) and the text of LastPass secure notes. These programs are now supported by name.
+- **Fixed**: Bitwarden imports dropped folders, favourites, further addresses and earlier passwords. KeePass 2 `.xml` imports dropped custom fields, tags, folders, expiry dates, earlier passwords and KeePass's own two-factor secrets.
+- Folders become tags. A value Faraday has no field for goes into the item's notes.
+- The import preview says how many items bring notes, two-factor codes, tags and favourites, and names what cannot be imported, such as passkeys and attached files.
+- Faraday no longer offers to delete the export file while something is only in there. The question also no longer promises that a deleted file cannot be recovered, which nobody can promise on an SSD.
+- Checked with a made-up export per program with a different word in every column: 10 of 10 arrive complete. In 4.2.0 it was 0 of 10.
+
 ## Version 4.2.0 - December 24, 2026
 
 Quick access can type a login into another app instead of copying it. Vaults keep the same format (version 1), and nothing changes until you turn it on.

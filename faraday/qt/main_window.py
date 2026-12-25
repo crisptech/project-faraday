@@ -177,7 +177,7 @@ class MainWindow(QMainWindow):
             Command("Trash", "trash-2", lambda: self.navigate("trash")),
             Command("Tools", "wrench", lambda: self.navigate("tools")),
             Command("Backups", "archive", lambda: self.navigate("backups")),
-            Command("Import from Bitwarden, KeePass or Faraday", "upload", lambda: self.navigate("transfer")),
+            Command("Import from a browser or another password manager", "upload", lambda: self.navigate("transfer")),
             Command("Export encrypted archive", "download", lambda: self.navigate("transfer")),
             Command("Access log", "history", lambda: self.navigate("access_log")),
             Command("Threat model", "shield-alert", lambda: self.navigate("threat")),

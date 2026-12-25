@@ -1,7 +1,7 @@
 # Project Faraday
 
 [![tests](https://github.com/crisptech/project-faraday/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/crisptech/project-faraday/actions/workflows/test.yml)
-![version](https://img.shields.io/badge/version-4.2.0-blue)
+![version](https://img.shields.io/badge/version-4.2.1-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
@@ -112,7 +112,7 @@ Crisp Tech is a software company focused on privacy-respecting, security-first t
 - **Dual Interface**: Full-featured CLI for automation and GUI for interactive use
 - **Modern Desktop App**: PySide6 (Qt) GUI with 15 themes, a search palette (Ctrl+K) and keyboard shortcuts
 - **Live Two-Factor Codes**: Authenticator codes on logins and on separate two-factor items
-- **Import and Encrypted Export**: Bitwarden, KeePass and KeePassXC imports; password-protected `.faraday` archives
+- **Import and Encrypted Export**: From browsers (Chrome, Edge, Firefox and others), Bitwarden, KeePass, KeePassXC, 1Password, LastPass, Dashlane, Proton Pass and Apple Passwords; password-protected `.faraday` archives
 - **Recent Vaults Management**: The GUI remembers recently opened vaults
 - **System Tray Integration**: Tray icon with lock, generator and exit
 - **Automatic Locking**: Locks after a configurable idle time, when Windows locks or sleeps, and optionally on minimize
@@ -152,7 +152,7 @@ Project Faraday implements industry-standard cryptographic primitives:
 
 ### Prerequisites
 
-- Windows 10/11, Linux or macOS. Every change is tested on all three, with Python 3.10 and 3.13. The ready-made app, quick access, Windows Hello and protected memory are for Windows only
+- Windows 10/11, Linux or macOS. Every change is tested on Windows and Linux, and every release on macOS too, with Python 3.10 and 3.13. The ready-made app, quick access, Windows Hello and protected memory are for Windows only
 - Python 3.10 or later (3.11 or later for Windows Hello)
 - pip
 
@@ -424,9 +424,12 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
   accent colour.
 - **Settings**: change the master password, auto-lock, clipboard clear and reveal delays, action PIN, Windows Hello, quick access, trash,
   theme and accent colour, text size, tray behaviour, lock when Windows locks, and hiding Faraday from screen capture.
-- **Import and export**: import from Bitwarden (.json, .csv), KeePass 2 (.xml, .csv), KeePassXC (.csv),
-  another Faraday vault or a `.faraday` archive, with a preview and duplicate detection. After importing a
-  plain-text export Faraday offers to securely delete it. Export writes one password-protected `.faraday`
+- **Import and export**: import from Bitwarden (.json, .csv), KeePass 2 (.xml, .csv), KeePassXC (.csv), Chrome, Edge,
+  Firefox, 1Password, LastPass, Dashlane, Proton Pass and Apple Passwords (.csv), another Faraday vault or a
+  `.faraday` archive, with a preview and duplicate detection. Folders become tags. A value Faraday has no field for
+  goes into the item's notes, and the preview names anything that cannot be imported, such as passkeys and attached
+  files. After importing a plain-text export Faraday offers to securely delete it, unless something is only in
+  that file. Any other `.csv` works too if its first line names a password column. Export writes one password-protected `.faraday`
   archive with every item and document; there is no plain-text export.
 - **Clipboard**: copied secrets are cleared after a delay (only if they are still on the clipboard) and are
   kept out of Windows clipboard history and cloud clipboard.
@@ -620,7 +623,7 @@ faraday/
 |-- generator/           # Password and passphrase generator (+ EFF wordlist)
 |-- models/              # Entry models and schema.py (field specs for every type)
 |-- vault/               # Core: manager, crypto, atomic writes, file lock, backups
-|-- transfer/            # Importers (Bitwarden, KeePass) and encrypted .faraday archives
+|-- transfer/            # Importers (browsers, other password managers) and encrypted .faraday archives
 |-- qt/                  # PySide6 desktop app
 |   |-- app.py, main_window.py, context.py, theme.py, icons.py
 |   |-- design/          # tokens, motion and painted components

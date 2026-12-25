@@ -37,6 +37,7 @@ class AppSettings:
     close_to_tray: bool = False         # closing the window locks and keeps Faraday running
     quick_access: bool = True           # the global hotkey popup (Windows)
     quick_access_hotkey: str = "Alt+Shift+Space"
+    auto_type: bool = False             # quick access may type into the window it was opened from
     hello_days: int = 14                # ask for the master password again after this long
     themes_restored: bool = False       # the 3.0 theme has been carried over
     _unknown: Dict[str, Any] = field(default_factory=dict, repr=False)

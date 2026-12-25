@@ -1,7 +1,7 @@
 # Project Faraday
 
 [![tests](https://github.com/crisptech/project-faraday/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/crisptech/project-faraday/actions/workflows/test.yml)
-![version](https://img.shields.io/badge/version-4.1.1-blue)
+![version](https://img.shields.io/badge/version-4.2.0-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
@@ -98,7 +98,7 @@ Crisp Tech is a software company focused on privacy-respecting, security-first t
 - **Offline-First Architecture**: Complete local operation with zero network dependencies
 - **Multi-Vault Support**: Create and manage multiple independent vaults with separate encryption keys
 - **Broad Record Support**: Store credentials, notes, cards, identities, 2FA data, Wi-Fi records, documents, API keys, emergency contacts, and crypto addresses
-- **Quick Access (Windows)**: A global shortcut opens a small search window over any app and copies what you need
+- **Quick Access (Windows)**: A global shortcut opens a small search window over any app and copies what you need, or types it into that app if you turn that on
 - **Favourites, Tags and Custom Fields**: On every item type, with search and sorting
 - **Trash and Password History**: Deleted items can be restored for 30 days; logins remember their last 10 passwords
 - **Vault Health**: Offline check for weak, common, reused, old and leaked passwords, expiring cards and logins without 2FA
@@ -403,8 +403,13 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 - **Documents**: files are encrypted into the vault and can be exported again (integrity-checked).
 - **Search palette (Ctrl+K)**: jump to any item or command, or copy a secret, two-factor code or username from there.
 - **Quick access (Windows)**: Alt+Shift+Space opens a small search window over any app. Enter copies the password,
-  Ctrl+Enter the two-factor code, Alt+Enter the username. It only copies and never types into other windows.
+  Ctrl+Enter the two-factor code, Alt+Enter the username. It only copies, unless you turn on auto-type.
   Faraday has to be running; Settings has an option to keep it running when the window is closed.
+- **Auto-type (Windows, off by default)**: turn it on in Settings, Quick access. Then click into the field you want
+  to fill in, open quick access and press Tab. The footer names the window it types into. Enter types the password,
+  Alt+Enter the username, Ctrl+Enter the two-factor code, and Shift+Enter the username, Tab and the password.
+  Faraday never presses Enter for you, and stops if another window comes to the front. It cannot type into apps
+  that run as administrator, or text with several lines. See [SECURITY.md](SECURITY.md#auto-type) for the limits.
 - **Windows Hello**: turn it on per vault in Settings, Security. The master password is still asked for every
   14 days. See [SECURITY.md](SECURITY.md#windows-hello) for what it stores.
 - **Tools**: Generator, Vault health, Backups, Import and export, Access log and Threat model.
@@ -437,6 +442,7 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 | Delete | Move the selected item to the trash (when the list has focus) |
 | Ctrl+C | Copy the selected item's main secret (when the list has focus) |
 | Ctrl+Shift+C | Copy the selected item's main secret, from anywhere in the window |
+| Tab | In quick access, with auto-type on: switch between copying and typing |
 | Shift+Enter, Ctrl+Enter, Alt+Enter | In search and quick access: copy the main secret, two-factor code or username |
 | Ctrl+F | Filter the current list |
 | Ctrl+G | Password generator |
@@ -618,7 +624,7 @@ faraday/
 |-- qt/                  # PySide6 desktop app
 |   |-- app.py, main_window.py, context.py, theme.py, icons.py
 |   |-- design/          # tokens, motion and painted components
-|   |-- services/        # VaultService, clipboard, idle lock, PIN guard, hotkey, workers
+|   |-- services/        # VaultService, clipboard, idle lock, PIN guard, hotkey, auto-type, workers
 |   |-- views/           # unlock, shell, items, quick access, palette and the tool pages
 |   `-- widgets/         # shared widgets and dialogs
 packaging/               # PyInstaller spec, Inno Setup script, icon and build script

@@ -37,6 +37,7 @@ PAGES = {cls.key: cls for cls in (OverviewPage, TrashPage, ToolsPage, SettingsPa
 TAG = "tag:"
 # Pages that light up another page's sidebar entry.
 PARENTS = {**{cls.key: "tools" for cls in TOOL_PAGES}, "about": "settings"}
+FOOT = ("trash", "tools", "settings")  # stay below the scrolling part
 
 
 class NavItem(QAbstractButton):
@@ -188,7 +189,8 @@ class Sidebar(QFrame):
         if shape == self._shape:
             return
         self._shape = shape
-        for key in [k for k in self.items if k not in ("trash", "tools", "settings")]:
+        held = self._keyboard()
+        for key in [k for k in self.items if k not in FOOT]:
             del self.items[key]
         holder = QWidget()
         col = QVBoxLayout(holder)
@@ -208,7 +210,20 @@ class Sidebar(QFrame):
             col.addWidget(self._item(TAG + tag, tag, "", 30))
         col.addStretch(1)
         self.scroll.setWidget(holder)
+        order = [k for k in self.items if k not in FOOT] + list(FOOT)  # Tab goes the way it looks, top to bottom
+        for first, second in zip(order, order[1:]):
+            QWidget.setTabOrder(self.items[first], self.items[second])
         self._light()
+        if held:
+            self.items.get(held, self.items["overview"]).setFocus()
+
+    def _keyboard(self) -> str:
+        """The entry that has the keyboard, or ""."""
+        return next((key for key, item in self.items.items() if item.hasFocus()), "")
+
+    def focus_active(self):
+        if self.active in self.items:
+            self.items[self.active].setFocus()
 
     def set_active(self, key: str):
         self.active = PARENTS.get(key, key)
@@ -217,6 +232,8 @@ class Sidebar(QFrame):
             if k in self.items:
                 self.items[k].set_count(n)
         self._light()
+        if self._keyboard():  # it follows the page, wherever the page was chosen
+            self.focus_active()
 
     def _light(self):
         for key, item in self.items.items():

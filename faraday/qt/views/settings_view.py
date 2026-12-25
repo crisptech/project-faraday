@@ -418,6 +418,15 @@ class SettingsPage(Page):
         self.quick_error = label("", "error", wrap=True)
         self.quick_error.hide()
         card.layout_.addWidget(self.quick_error)
+        card.layout_.addWidget(divider())
+        self.auto_type = QCheckBox("Let quick access type into other windows")
+        self.auto_type.setCursor(Qt.PointingHandCursor)
+        self.auto_type.toggled.connect(lambda on: self._set("auto_type", on))
+        card.layout_.addWidget(self.auto_type)
+        card.layout_.addWidget(label(
+            "Press Tab in quick access to switch from copying to typing. Faraday types into the window you came from, "
+            "after showing its name, and never presses Enter. Typing keeps the secret off the clipboard, but a "
+            "keylogger can record it like anything else you type.", "muted", wrap=True))
         return card
 
     def _quick_access_changed(self, *_):
@@ -425,6 +434,7 @@ class SettingsPage(Page):
             return
         text = self.quick_key.keySequence().toString(QKeySequence.PortableText)
         self.quick_key.setEnabled(self.quick_access.isChecked())
+        self.auto_type.setEnabled(self.quick_access.isChecked())
         if hotkey.parse(text) is None:
             self._quick_problem("Use Ctrl, Alt or the Windows key together with a letter, number, function key or Space.")
             return
@@ -525,6 +535,8 @@ class SettingsPage(Page):
                 self.quick_access.setChecked(s.quick_access)
                 self.quick_key.setKeySequence(QKeySequence(s.quick_access_hotkey))
                 self.quick_key.setEnabled(s.quick_access)
+                self.auto_type.setChecked(s.auto_type)
+                self.auto_type.setEnabled(s.quick_access)
                 self._quick_problem("")
             self.keep_recent.setValue(int(s.backup_keep_recent))
             self.keep_daily.setValue(int(s.backup_keep_daily))

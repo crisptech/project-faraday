@@ -157,7 +157,18 @@ Off by default, and set per vault. With it on, this PC holds a copy of that vaul
 
 ### Quick Access
 
-The quick access window copies to the clipboard through the same PIN check and timed clearing as the main window. It never types into other apps, keeps no secrets of its own, and closes when the vault locks.
+The quick access window copies to the clipboard through the same PIN check and timed clearing as the main window. It keeps no secrets of its own and closes when the vault locks. It types into other apps only if you turn auto-type on.
+
+### Auto-Type
+
+Off by default (Settings > Quick access, Windows only). Even with it on, quick access starts out copying, and you press Tab to type instead.
+
+- **What it is good for**: the secret never reaches the clipboard, where other programs can read it.
+- **What it does not stop**: a keylogger sees typed text just as it sees your own typing, and the app you type into gets the secret.
+- **Where it types**: into the window you opened quick access from. Its program and title are shown before you press Enter. The program's name comes first, because a web page can choose its title but not that. Faraday cannot see which field or which website has the cursor, so check that yourself.
+- **When it stops**: the window in front is checked before every 4 characters. If another window comes to the front, or a key is held down, typing stops. What was typed until then stays there.
+- **What it never does**: press Enter, type text with several lines, or type into its own windows or into programs that run as administrator.
+- The action PIN is asked for as it is for copying, and locking the vault stops the typing.
 
 ### Diagnostic Log
 

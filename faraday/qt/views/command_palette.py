@@ -52,6 +52,16 @@ def copy_hints(row) -> List[tuple]:
     return shown
 
 
+def type_hints(row) -> List[tuple]:
+    """(keys, what they type) for an item in quick access."""
+    named = dict(copy_hints(row))
+    main = named.get("Shift Enter", "")
+    shown = [("Enter", main.replace("Copy", "Type", 1)), ("Ctrl Enter", named.get("Ctrl Enter", "")),
+             ("Alt Enter", named.get("Alt Enter", "")),
+             ("Shift Enter", "Username, Tab, password" if row.type_id == "credential" else "")]
+    return [pair for pair in shown if pair[1]]
+
+
 def show_hints(area: QWidget, pairs: List[tuple], width: int) -> None:
     """Fill ``area`` with key hints, on a second line when ``width`` is not enough for all of them."""
     flow = area.layout()

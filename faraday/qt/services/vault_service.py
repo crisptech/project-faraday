@@ -12,12 +12,12 @@ The only object the Qt GUI uses to touch a vault.
 import os
 import threading
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Callable, Dict, FrozenSet, List, Optional, Tuple
 
 from PySide6.QtCore import QObject, Signal
 
-from ... import breach, health, quick_unlock, recent
+from ... import backup_reminder, breach, health, quick_unlock, recent
 from ...models.entry import BaseEntry
 from ...models.opaque_entry import OpaqueEntry
 from ...models.schema import REGISTRY, entry_subtitle, entry_title, search_parts, spec_for, to_text
@@ -323,6 +323,12 @@ class VaultService(QObject):
             return ""
         return to_text(spec.field(key), getattr(entry, key, None))
 
+    def backup_due(self) -> Optional[str]:
+        """Why Home should remind of a full backup (see faraday.backup_reminder), or None."""
+        if not self.is_unlocked:
+            return None
+        return backup_reminder.due(self.path, self.settings.backup_reminder_days, [r.created for r in self.summaries()])
+
     def backups(self):
         m = self.manager
         return m.backups.list() if m and m.backups else []
@@ -354,6 +360,11 @@ class VaultService(QObject):
         m = self._manager
         self._run(lambda: m.trash_entry(entry_id), on_done, on_error, changes=True)
 
+    def merge_entries(self, kept_id: str, other_ids, on_done: Done = None, on_error: Fail = None):
+        """Merge logins for the same account; the others go to the trash. ``on_done(what the kept one took over)``."""
+        m = self._manager
+        self._run(lambda: m.merge_entries(kept_id, other_ids), on_done, on_error, changes=True)
+
     def restore_entry(self, entry_id: str, on_done: Done = None, on_error: Fail = None):
         m = self._manager
         self._run(lambda: m.restore_entry(entry_id), on_done, on_error, changes=True)
@@ -373,7 +384,15 @@ class VaultService(QObject):
 
     def export_full_backup(self, dest_dir: str, on_done: Done = None, on_error: Fail = None):
         m = self._manager
-        self._run(lambda: m.export_full_backup(dest_dir), on_done, on_error)
+        self._run(lambda: self._full_copy(m, lambda: m.export_full_backup(dest_dir)), on_done, on_error)
+
+    @staticmethod
+    def _full_copy(m: VaultManager, work):
+        """Run ``work``, then note for the backup reminder that the vault was copied in full."""
+        started = datetime.now(timezone.utc)
+        result = work()
+        backup_reminder.record(m.vault_path, started)
+        return result
 
     def import_entries(self, entries, attachments, on_done: Done = None, on_error: Fail = None):
         m = self._manager
@@ -388,7 +407,7 @@ class VaultService(QObject):
             records, files = m.export_records()
             write_archive(path, records, files, password)
             return path
-        self._run(work, on_done, on_error)
+        self._run(lambda: self._full_copy(m, work), on_done, on_error)
 
     def restore_backup(self, backup_path: str, password: bytes, on_done: Done = None, on_error: Fail = None):
         """Restore a snapshot. The vault locks afterwards (reason ``restored_backup``)."""

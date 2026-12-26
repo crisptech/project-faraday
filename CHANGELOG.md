@@ -2,6 +2,14 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Version 4.3.0 - December 26, 2026
+
+A backup reminder, merging duplicates, and a secure screen for the master password. Vaults keep the same format (version 1).
+
+- **Backup reminder**: Home reminds you when the last full backup Faraday knows of is over 30 days old and the vault has changed since. "Later" keeps it quiet for a week, and Settings can make it 90 days or never. The Backups page shows the date, and says so when a copy lands on the same drive as the vault.
+- **Merge duplicates**: Vault health lists logins saved more than once for the same site and username. Compare them side by side and pick the one to keep. It takes over what only the others have, a different password goes into its password history, and the others go to the trash unchanged. Two different two-factor secrets stop the merge, because one login can hold only one.
+- **Secure screen for the master password (Windows, off by default)**: turn it on in Settings, Security. Faraday then switches to a screen of its own when it asks for the master password. In a test, a key recorder without administrator rights got 19 of 19 letters in a normal window and 0 of 19 there. It does not stop programs with administrator rights. SECURITY.md lists the limits, and the README says how to get back if the screen ever stays empty.
+
 ## Version 4.2.1 - December 25, 2026
 
 Imports from browsers and other password managers no longer lose anything without saying so. Vaults keep the same format (version 1).

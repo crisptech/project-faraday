@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
 
+from ... import backup_reminder
 from ...paths import documents_dir
 from ...vault.errors import SnapshotPasswordError
 from .. import theme
@@ -69,6 +70,8 @@ class BackupsPage(Page):
         self.sheet_button.setToolTip("A page to print, so you or someone you trust can open the vault if this PC is gone")
         actions.addWidget(self.sheet_button)
         col.addLayout(actions)
+        self.last_full = label("", "muted", wrap=True)
+        col.addWidget(self.last_full)
 
         self.card = Card(margins=18, spacing=8)
         head_row = QHBoxLayout()
@@ -95,6 +98,9 @@ class BackupsPage(Page):
             if item.widget() is not None:
                 item.widget().hide()
                 item.widget().deleteLater()
+        copied = backup_reminder.last(self.ctx.service.path) if self.ctx.service.path else None
+        self.last_full.setText(f"Last full backup: {relative(copied)}." if copied else
+                               "No full backup made with this copy of Faraday yet.")
         backups = self.ctx.service.backups()
         manager = self.ctx.service.manager
         store = manager.backups if manager else None
@@ -205,9 +211,13 @@ class BackupsPage(Page):
             self.ctx.toast("Full backup exported")
             if alive(self):
                 self.export_button.setEnabled(True)
+                self.on_show()
+                near = backup_reminder.same_drive(self.ctx.service.path, result_folder) if self.ctx.service.path else False
                 message(self, "Backup exported",
-                        f"Your vault and its attachments were copied and verified in:\n{result_folder}",
-                        "success")
+                        f"Your vault and its attachments were copied and verified in:\n{result_folder}" +
+                        ("\n\nThis folder is on the same drive as your vault. If that drive fails, both are lost, so keep "
+                         "a copy on another drive too." if near else ""),
+                        "warning" if near else "success")
 
         def failed(exc):
             self._hide_busy()

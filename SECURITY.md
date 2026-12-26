@@ -15,7 +15,7 @@ Project Faraday is designed to protect against:
 Project Faraday **cannot** protect you from:
 
 - **Compromised operating system**: If your OS is compromised (malware, rootkits, etc.), an attacker may be able to access your vault while it's unlocked
-- **Keyloggers**: If keylogging software is installed, your master password may be captured
+- **Keyloggers**: If keylogging software is installed, your master password may be captured. The [secure screen](#secure-screen) stops those without administrator rights, for the master password only
 - **Live-memory attacks**: If an attacker has administrator rights, or access to your system's RAM while the vault is unlocked, they may be able to extract decrypted data (see [Protected Memory](#protected-memory-windows) for what is blocked)
 - **Social engineering**: If someone tricks you into revealing your master password, the vault provides no protection
 
@@ -133,6 +133,17 @@ The check reads a list you downloaded and never uses the network. It looks up th
 
 The PDF holds the vault's name and folder and instructions. It never holds the master password or any item. Once you have written the password on the printed page, that page and the vault file together open the vault, so keep them apart.
 
+### Secure Screen
+
+Off by default (Settings > Security, Windows only). Faraday then asks for the master password on a separate Windows desktop, made new each time. Programs on the normal one can neither record keys nor take pictures there.
+
+- **Where it is used**: unlocking a vault, from the lock screen or quick access, and confirming an action with the master password. It is not used when you create a vault or change its master password, for the action PIN, for the command line, or for anything you type into other apps.
+- **What it does not stop**: programs with administrator rights, a driver, a keyboard that records keys, or malware that already runs inside Faraday or has changed its files. Malware can also imitate how the secure screen looks.
+- **What does not work there**: screen readers, the on-screen keyboard, and input methods for Chinese, Japanese and Korean. "Type it here instead" goes back to the normal field each time.
+- **Coming back**: Faraday returns to the normal screen when you confirm or press Esc, after 60 seconds without typing, and when Windows locks. If Faraday or the prompt crashes, a small second program (`faraday-cli.exe`) brings the normal screen back. If all three programs are ended at the same moment, the screen stays empty until you press Ctrl+Alt+Del and then Esc.
+- **How the password gets to Faraday**: through a pipe that only the prompt and Faraday hold. It is never written to disk or put on a command line.
+- If the secure screen cannot open, Faraday says so and shows the normal field.
+
 ### Clipboard and Screen
 
 - Copied secrets are cleared after a configurable delay (default 30 seconds), only if the clipboard still holds them, and when the vault locks.
@@ -172,7 +183,7 @@ Off by default (Settings > Quick access, Windows only). Even with it on, quick a
 
 ### Diagnostic Log
 
-The app keeps a small `faraday.log` in the settings folder (at most 256 KB, plus one older file). It records when the window was minimised or restored, which kind of prompt opened, and the type and code location of unexpected errors. It never records vault names, paths, item titles, typed text or error messages. It stays on this PC, and you can delete it at any time.
+The app keeps a small `faraday.log` in the settings folder (at most 256 KB, plus one older file). It records when the window was minimised or restored, which kind of prompt opened, how the secure screen ended, and the type and code location of unexpected errors. It never records vault names, paths, item titles, typed text or error messages. It stays on this PC, and you can delete it at any time.
 
 ### Command Line
 
@@ -187,6 +198,10 @@ Items in the trash and earlier passwords stay in the vault, encrypted like every
 
 - Exports from other password managers are plain text. After importing one, Faraday offers to securely delete the file, unless it still holds something that could not be imported. On an SSD or USB stick, traces can remain.
 - Faraday never writes secrets to an unencrypted file. Its only full export is a `.faraday` archive protected by a password you choose (Argon2id and AES-256-GCM, the same as the vault).
+
+### Backup Reminder
+
+To know when to remind you, Faraday keeps the path of each vault you back up and the time of its last full backup in `full_backups.json` in the settings folder. It does not record where the copy went, and it cannot know about copies you made without Faraday.
 
 ## Best Practices
 

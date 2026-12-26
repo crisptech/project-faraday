@@ -16,10 +16,11 @@ from PySide6.QtWidgets import (
 
 from ... import pin as pin_store
 from ... import quick_unlock, themes
+from ...secure_desktop import ENTERED
 from .. import theme
 from ..context import Page, page_layout
 from ..design.components import FlowLayout, Swatch, page_header
-from ..services import hotkey
+from ..services import hotkey, secure_entry
 from ..services.guard import CRITICAL
 from ..services.workers import run_async
 from ..widgets.common import Card, IconLabel, alive, button, divider, label
@@ -32,6 +33,7 @@ CLIPBOARD = ((10, "10 seconds"), (20, "20 seconds"), (30, "30 seconds"), (60, "1
              (120, "2 minutes"), (0, "Never"))
 HELLO_DAYS = ((1, "1 day"), (7, "7 days"), (14, "14 days"), (30, "30 days"))
 TRASH = ((7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"), (0, "Until I empty it"))
+BACKUP_REMINDER = ((30, "30 days"), (90, "90 days"), (0, "Never"))
 REVEAL = ((10, "10 seconds"), (20, "20 seconds"), (30, "30 seconds"), (60, "1 minute"))
 PIN_GRACE = ((0, "Ask every time"), (30, "30 seconds"), (60, "1 minute"), (300, "5 minutes"))
 BEHAVIOUR = (
@@ -221,6 +223,16 @@ class SettingsPage(Page):
         lay.addWidget(_row("Master password", "Encrypts the vault and your documents again with a new password.",
                            self.password_button))
         lay.addWidget(divider())
+        if secure_entry.available():
+            self.secure_button = button("Turn on", "", "monitor", self._toggle_secure)
+            self.secure_button.setAccessibleName("Secure screen for the master password")
+            lay.addWidget(_row(
+                "Type the master password on a secure screen",
+                "Faraday switches to a screen of its own for it, where other programs cannot record the keys or take "
+                "pictures. Programs with administrator rights still can. Screen readers, the on-screen keyboard and "
+                "input methods for Chinese, Japanese and Korean do not work there. It is not used when you create or "
+                "change a master password.", self.secure_button))
+            lay.addWidget(divider())
         self.auto_lock = _combo(AUTO_LOCK)
         self.auto_lock.currentIndexChanged.connect(self._auto_lock_changed)
         lay.addWidget(_row("Auto-lock", "Lock the vault after this long with no keyboard or mouse input.",
@@ -298,6 +310,27 @@ class SettingsPage(Page):
                 self._refresh_hello()
         ChangePasswordDialog(self, self.ctx, refresh).exec()
         refresh()
+
+    def _refresh_secure(self):
+        if secure_entry.available():
+            self.secure_button.setText("Turn off" if self.ctx.settings.secure_entry else "Turn on")
+
+    def _toggle_secure(self):
+        """Turning it on asks for the master password there, so it only stays on where it works."""
+        settings = self.ctx.settings
+        was, settings.secure_entry, secure_entry.last_outcome = settings.secure_entry, True, ""
+        ok = self.ctx.guard.master_password(self, "turn off the secure screen" if was else "turn on the secure screen")
+        ok = ok is not None and self.ctx.service.is_unlocked
+        works = secure_entry.last_outcome == ENTERED
+        settings.secure_entry = (was and not ok) or (not was and ok and works)
+        self.ctx.save_settings()
+        if alive(self):
+            self._refresh_secure()
+        if ok and was:
+            self.ctx.toast("The secure screen is off")
+        elif ok:
+            self.ctx.toast("The secure screen is on for the master password" if works else
+                           "The password was not typed on the secure screen, so it stays off", "success" if works else "warning")
 
     def _refresh_hello(self):
         if sys.platform != "win32" or not self.ctx.service.path:
@@ -475,7 +508,7 @@ class SettingsPage(Page):
     def _build_backups(self) -> Card:
         card = _section("archive", "Trash and backups",
                         "Faraday keeps an encrypted snapshot of the vault before every change. "
-                        "Changes here apply the next time you unlock.")
+                        "How many it keeps, and for how long, changes the next time you unlock.")
         self.keep_recent = QSpinBox()
         self.keep_recent.setRange(1, 100)
         self.keep_daily = QSpinBox()
@@ -497,6 +530,13 @@ class SettingsPage(Page):
         card.layout_.addWidget(divider())
         card.layout_.addWidget(_row("Also keep one per day for", "0 turns daily snapshots off.",
                                     self.keep_daily))
+        card.layout_.addWidget(divider())
+        self.backup_reminder = _combo(BACKUP_REMINDER)
+        self.backup_reminder.currentIndexChanged.connect(
+            lambda _i: self._set("backup_reminder_days", self.backup_reminder.currentData()))
+        card.layout_.addWidget(_row("Remind me of a full backup after",
+                                    "Shown on Home, and only if the vault has changed since the last one.",
+                                    self.backup_reminder))
         return card
 
     def _pick_theme(self, theme_id: str):
@@ -518,6 +558,7 @@ class SettingsPage(Page):
             _select(self.reveal, int(s.reveal_seconds), "seconds")
             _select(self.pin_grace, int(s.pin_grace_seconds), "seconds")
             _select(self.trash_days, int(s.trash_days), "days")
+            _select(self.backup_reminder, int(s.backup_reminder_days), "days")
             if sys.platform == "win32":
                 _select(self.hello_days, int(s.hello_days), "days")
             tile = self.theme_tiles.get(s.theme_mode) or self.theme_tiles[themes.SYSTEM]
@@ -543,6 +584,7 @@ class SettingsPage(Page):
         finally:
             self._loading = False
         self._refresh_pin()
+        self._refresh_secure()
         self._hello_available = None  # it may have been set up in Windows since
         self._refresh_hello()
 

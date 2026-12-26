@@ -7,9 +7,10 @@ import sys
 import getpass
 import os
 import glob
+from datetime import datetime, timezone
 from typing import Optional, List
 
-from . import cli_items, quick_unlock
+from . import backup_reminder, cli_items, quick_unlock
 from .settings import load_settings
 from .vault.manager import VaultManager
 from .vault.backups import BackupStore
@@ -295,7 +296,9 @@ def cmd_upgrade_vault(args):
 def cmd_backup(args):
     """Copy the vault and its attachments into a new, verified folder."""
     def _backup(manager, vault_path):
+        started = datetime.now(timezone.utc)
         folder = manager.export_full_backup(args.dest)
+        backup_reminder.record(vault_path, started)
         print(f"Backup written and verified: {folder}")
         return 0
     return _with_vault(args, _backup)

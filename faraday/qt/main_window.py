@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from . import icons, theme
 from .context import AppContext
-from .services import actions, capture, diagnostics, win_frame
+from .services import actions, capture, diagnostics, secure_entry, win_frame
 from .services.hotkey import GlobalHotkey, available as hotkey_available
 from .services.idle import IdleMonitor
 from .views.command_palette import Command, CommandPalette
@@ -74,6 +74,7 @@ class MainWindow(QMainWindow):
         self.title_bar = TitleBar(self, ctx, self.open_palette, lambda: self.lock("manual"),
                                   lambda: self.navigate("generator"))
         self.body.set_bar(self.title_bar)
+        secure_entry.apply(ctx.settings)  # the lock screen asks for it as soon as it is built
         self.unlock_view = UnlockView(ctx)
         self.unlock_view.open_generator.connect(self.open_generator_dialog)
         self.stack.addWidget(self.unlock_view)
@@ -134,6 +135,7 @@ class MainWindow(QMainWindow):
 
     def _on_locked(self, reason: str):
         self.idle.stop()
+        secure_entry.cancel()
         self.ctx.clipboard.clear_if_ours()
         self.ctx.guard.reset()
         for w in QApplication.topLevelWidgets():
@@ -202,6 +204,8 @@ class MainWindow(QMainWindow):
                        lambda e: actions.copy_username(self.ctx, self, e)).exec()
 
     def toggle_quick_access(self):
+        if secure_entry.asking():
+            return
         prompt = QApplication.activeModalWidget()
         if prompt is not None:  # answer the open question first
             if self._quick is not None and prompt in self._quick.findChildren(QDialog):
@@ -234,6 +238,7 @@ class MainWindow(QMainWindow):
         if self.ctx.service.is_unlocked:
             self.idle.set_minutes(s.auto_lock_minutes)
         capture.apply(s.hide_from_capture)
+        secure_entry.apply(s)
         self.hotkey_ok = self.hotkey.set(s.quick_access_hotkey if s.quick_access else "")
         if hasattr(self, "tray_quick"):
             self.tray_quick.setVisible(s.quick_access)
@@ -357,11 +362,11 @@ class MainWindow(QMainWindow):
                     answer = win_frame.handle(self, self.title_bar, msg)
                     if answer is not None:
                         return answer
-                if not self.ctx.settings.lock_on_session_lock:
-                    pass
-                elif (msg.message == WM_WTSSESSION_CHANGE and msg.wParam == WTS_SESSION_LOCK) or \
+                if (msg.message == WM_WTSSESSION_CHANGE and msg.wParam == WTS_SESSION_LOCK) or \
                         (msg.message == WM_POWERBROADCAST and msg.wParam == PBT_APMSUSPEND):
-                    QTimer.singleShot(0, lambda: self.lock("session_lock"))
+                    secure_entry.cancel()  # so that Windows does not come back to a forgotten prompt
+                    if self.ctx.settings.lock_on_session_lock:
+                        QTimer.singleShot(0, lambda: self.lock("session_lock"))
             except Exception:
                 pass
         return super().nativeEvent(event_type, message)
@@ -386,6 +391,7 @@ class MainWindow(QMainWindow):
             self.hide()
             return
         self.lock("app_exit")
+        secure_entry.cancel()
         self.ctx.clipboard.clear_if_ours()
         if sys.platform == "win32" and self._session_registered:
             try:

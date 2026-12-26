@@ -1,7 +1,7 @@
 # Project Faraday
 
 [![tests](https://github.com/crisptech/project-faraday/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/crisptech/project-faraday/actions/workflows/test.yml)
-![version](https://img.shields.io/badge/version-4.2.1-blue)
+![version](https://img.shields.io/badge/version-4.3.0-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
@@ -142,7 +142,7 @@ Project Faraday implements industry-standard cryptographic primitives:
 **Not Protected Against:**
 
 - Compromised operating systems or malware
-- Keyloggers and screen capture software
+- Keyloggers and screen capture software. On Windows, the [secure screen](SECURITY.md#secure-screen) keeps the master password from those without administrator rights
 - Live memory analysis attacks
 - Social engineering attacks
 
@@ -392,6 +392,8 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 - **Lock screen**: pick a recent vault (or browse for one), enter the master password, or create a new vault.
   Key derivation runs in the background, so the window never freezes.
 - **Home**: favourites, recent changes and a short health summary. Until you set or decline an action PIN, the offer is here.
+  When the last full backup Faraday knows of is over 30 days old and the vault has changed since, Home reminds you.
+  Settings can make that 90 days or never.
 - **Sidebar**: Home, Favourites, All items, the item types you use, your tags, Trash, Tools and Settings.
 - **Items**: a list you can filter and sort, and a detail pane for every type. Every field has a copy button;
   secrets stay masked until you reveal them and mask themselves again after a short delay.
@@ -412,6 +414,9 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
   that run as administrator, or text with several lines. See [SECURITY.md](SECURITY.md#auto-type) for the limits.
 - **Windows Hello**: turn it on per vault in Settings, Security. The master password is still asked for every
   14 days. See [SECURITY.md](SECURITY.md#windows-hello) for what it stores.
+- **Secure screen (Windows, off by default)**: type the master password on a screen of its own, where programs without
+  administrator rights can neither record the keys nor take pictures. Turn it on in Settings, Security.
+  See [SECURITY.md](SECURITY.md#secure-screen) for the limits.
 - **Tools**: Generator, Vault health, Backups, Import and export, Access log and Threat model.
 - **Generator**: random passwords (8 to 128 characters) or passphrases (3 to 12 words), also available
   from the lock screen.
@@ -420,9 +425,12 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
   password on by hand after printing.
 - **Vault health**: weak, reused, old and leaked passwords, and cards about to expire. See
   [Check for leaked passwords](#check-for-leaked-passwords).
+- **Merge duplicates**: Vault health lists logins you saved more than once for the same site and username. Compare them
+  side by side and pick the one to keep. It takes over what only the others have, a different password goes into its
+  password history, and the others go to the trash.
 - **Themes**: 15 themes or Match Windows, picked from a preview gallery in Settings. Any theme can take a custom
   accent colour.
-- **Settings**: change the master password, auto-lock, clipboard clear and reveal delays, action PIN, Windows Hello, quick access, trash,
+- **Settings**: change the master password, auto-lock, clipboard clear and reveal delays, action PIN, Windows Hello, secure screen, quick access, trash, backup reminder,
   theme and accent colour, text size, tray behaviour, lock when Windows locks, and hiding Faraday from screen capture.
 - **Import and export**: import from Bitwarden (.json, .csv), KeePass 2 (.xml, .csv), KeePassXC (.csv), Chrome, Edge,
   Firefox, 1Password, LastPass, Dashlane, Proton Pass and Apple Passwords (.csv), another Faraday vault or a
@@ -603,6 +611,15 @@ If Faraday crashed, the lock is released automatically.
 Faraday refuses to overwrite a vault that changed on disk after it was opened (for example by a sync
 tool). Lock and unlock again to load the current file. Nothing was lost; earlier versions are in `<vault>.backups/`.
 
+### The screen stays empty after the secure screen
+
+Faraday normally returns to your screen by itself, even if it crashes. If the screen stays empty:
+
+1. Press Ctrl+Alt+Del, then Esc. Your normal screen comes back with everything still open.
+2. If it is still empty, press Ctrl+Alt+Del again and choose "Sign out". This closes your programs, and unsaved work in them is lost.
+
+Then start Faraday again. "Type it here instead" on the lock screen skips the secure screen.
+
 ### Can't unlock vault
 
 - Make sure you're using the correct password
@@ -619,6 +636,8 @@ faraday/
 |-- cli.py, cli_items.py # Command-line interface
 |-- health.py, breach.py, quick_unlock.py  # Vault health and leaked-password checks, Windows Hello unlock
 |-- process_guard.py     # Keeps other programs out of Faraday's memory (Windows)
+|-- secure_desktop.py    # Secure screen for the master password (Windows)
+|-- backup_reminder.py   # When each vault was last fully backed up
 |-- paths.py, settings.py, recent.py, pin.py, threat_model.py, access_log.py, totp.py
 |-- generator/           # Password and passphrase generator (+ EFF wordlist)
 |-- models/              # Entry models and schema.py (field specs for every type)

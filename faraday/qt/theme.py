@@ -256,8 +256,8 @@ QCheckBox, QRadioButton { spacing: 10px; }
 QCheckBox::indicator, QRadioButton::indicator { width: 16px; height: 16px; }
 QCheckBox::indicator { border: 1px solid $text_muted; border-radius: 4px; background: $surface; }
 QCheckBox::indicator:checked { background: $accent; border-color: $accent; image: url($check_icon); }
-QCheckBox:focus { color: $accent_text; }
-QCheckBox:disabled { color: $text_muted; }
+QCheckBox:focus, QRadioButton:focus { color: $accent_text; }
+QCheckBox:disabled, QRadioButton:disabled { color: $text_muted; }
 QCheckBox::indicator:disabled { border-color: $border; }
 QCheckBox::indicator:checked:disabled { background: $text_muted; border-color: $text_muted; }
 QRadioButton::indicator { border: 1px solid $text_muted; border-radius: 9px; background: $surface; }
@@ -283,6 +283,7 @@ QTableView { gridline-color: transparent; selection-background-color: $accent_so
 
 QScrollArea { background: transparent; border: none; }
 QScrollArea > QWidget > QWidget { background: transparent; }
+QAbstractScrollArea::corner { background: transparent; border: none; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: $border; border-radius: 3px; min-height: 30px; }
 QScrollBar::handle:vertical:hover { background: $text_muted; }
@@ -345,13 +346,22 @@ def list_row() -> int:
     return round(18 + 38 * _font_scale)
 
 
+def _mono_family() -> str:
+    """One name, not a list: for a list Qt first goes through every installed font, which takes about 0.2 s at each start.
+
+    Characters the font lacks still show, Qt looks for those by itself.
+    """
+    available = set(QFontDatabase.families())
+    return next((f'"{family}"' for family in MONO_FAMILIES if family in available), "monospace")
+
+
 def stylesheet(p: Palette, font_scale: float = 1.0, check_icon: str = "", down_icon: str = "") -> str:
     return _QSS.substitute(
         **{k: v for k, v in p.__dict__.items() if isinstance(v, str)},
         **{f"fs_{name}": round(px * font_scale) for name, px in TYPE.items()},
         **{f"r_{name}": px for name, px in RADIUS.items()},
         fs=round(TYPE["base"] * font_scale), fs_query=round(17 * font_scale),
-        mono=", ".join(f'"{f}"' for f in MONO_FAMILIES) + ", monospace",
+        mono=_mono_family(),
         accent_hover=_mix(p.accent, "#FFFFFF" if p.dark else "#000000", 0.12),
         warning_soft=_mix(p.surface, p.warning, 0.16),
         danger_soft=_mix(p.surface, p.danger, 0.14),

@@ -1,7 +1,8 @@
 """
 Offline health checks over a vault's entries: weak, reused and old passwords,
-cards that are expired or about to, and logins without two-factor codes. The
-result of a leaked-password check (faraday.breach) can be added.
+cards that are expired or about to, logins without two-factor codes and logins
+saved more than once. The result of a leaked-password check (faraday.breach)
+can be added.
 
 Secret values are measured and dropped. A finding names the entry and the
 problem, never the value. Nothing here imports Qt or touches the network.
@@ -17,13 +18,14 @@ from urllib.parse import urlparse
 from .generator.common import is_common
 from .generator.password import WEAK_BITS, estimate_entropy
 from .models.entry import BaseEntry
+from .models.merge import duplicate_groups
 from .models.schema import entry_title
 
 OLD_DAYS = 365          # a password unchanged for longer than this counts as old
 EXPIRY_WARN_DAYS = 60   # cards expiring within this many days are flagged
 
 PROBLEMS = ("breached", "weak", "reused", "expired", "expiring", "old")  # most urgent first
-SUGGESTIONS = ("no_2fa",)
+SUGGESTIONS = ("no_2fa", "duplicate")
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class Report:
     findings: List[Finding] = field(default_factory=list)
     passwords: int = 0
     cards: int = 0
+    duplicates: List[List[str]] = field(default_factory=list)  # ids of logins for the same account, newest first
     unchecked: Optional[int] = None  # items whose password the leaked-password check has not seen; None without one
 
     def of(self, kind: str) -> List[Finding]:
@@ -152,4 +155,9 @@ def check(entries: Iterable[BaseEntry], now: Optional[datetime] = None, breach=N
     for login in entries:
         if login.get_entry_type() == "credential" and not login.totp_secret and not _names(login) & covered:
             add("no_2fa", login, "No two-factor code saved")
+
+    for group in duplicate_groups(entries):
+        report.duplicates.append([e.entry_id for e in group])
+        for entry in group:
+            add("duplicate", entry, f"Same site and username as {entry_title(group[1] if entry is group[0] else group[0])}")
     return report

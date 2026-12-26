@@ -18,6 +18,7 @@ from ..design.tokens import TITLE_BAR
 from ..services.vault_service import KDF_LEVELS
 from ..widgets.common import SecretLineEdit, alive, button, label
 from ..widgets.dialogs import FaradayDialog
+from ..widgets.master_password import MasterPasswordEdit
 from ..widgets.title_bar import Mark
 
 LOCK_REASONS = {
@@ -88,7 +89,8 @@ class UnlockView(QWidget):
 
         self.caption = label("Master password", "muted")
         col.addWidget(self.caption)
-        self.password = SecretLineEdit("", caps_hint=True, large=True)
+        self.password = MasterPasswordEdit(
+            lambda: (self.heading.text(), "Enter your master password to open it."), large=True)
         self.password.edit.setAccessibleName("Master password")
         self.password.returnPressed.connect(self._unlock)
         col.addWidget(self.password)
@@ -102,6 +104,7 @@ class UnlockView(QWidget):
         for b in (self.unlock_btn, self.hello_btn, self.create_btn, self.open_btn):
             b.setProperty("scale", "large")
             col.addWidget(b)
+        self.password.secureChanged.connect(lambda secure: self.unlock_btn.setVisible(bool(self.path) and not secure))
         self.hello_note = label("Windows Hello needs your master password this time.", "small", wrap=True)
         self.hello_note.setAlignment(Qt.AlignCenter)
         col.addWidget(self.hello_note)
@@ -158,6 +161,7 @@ class UnlockView(QWidget):
             w.setVisible(not path)
         self._refresh_hello()
         self.password.clear()
+        self.password.reset_mode()
         self.password.set_invalid(False)
         self.error.hide()
         self._set_busy(False)

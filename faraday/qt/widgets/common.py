@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
-from ...generator.password import PasswordGenerator, estimate_entropy, strength_label
 from .. import icons, theme
 
 
@@ -170,6 +169,7 @@ class StrengthMeter(QWidget):
         self.update_for("")
 
     def update_for(self, password: str, bits: Optional[float] = None):
+        from ...generator.password import estimate_entropy, strength_label  # here, so the secure screen opens without it
         bits = estimate_entropy(password) if bits is None else bits
         self.bar.setValue(min(100, int(bits / 100 * 100)))
         color = getattr(theme.current(), STRENGTH_ROLES[strength_label(bits)])
@@ -238,6 +238,7 @@ class SecretLineEdit(QWidget):
         self.textChanged.emit(text)
 
     def generate(self):
+        from ...generator.password import PasswordGenerator
         self.edit.setText(PasswordGenerator(length=20).generate())
         self.reveal.setChecked(True)
         self._toggle(True)

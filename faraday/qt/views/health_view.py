@@ -7,13 +7,14 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QProgressBar, QScrollArea, QVBoxLayout, QWidget
 
 from ...breach import BreachFileError
-
+from ...health import SUGGESTIONS
 from ..context import Page, page_layout
 from ..design.components import Avatar, Clickable, ElidedLabel, FlowLayout, page_header
 from ..formats import plural, relative
 from ..widgets.dialogs import message
 from ..widgets.common import Card, EmptyState, IconLabel, alive, button, clear_layout, divider, label
 from .entries_view import edit_entry
+from .merge_dialog import MergeDialog
 
 DOWNLOADER_URL = "https://github.com/HaveIBeenPwned/PwnedPasswordsDownloader"
 SHOWN = 6  # findings listed per group before "Show all"
@@ -33,6 +34,7 @@ GROUPS = {
     "old": ("clock", "text_muted", "Old", "Unchanged for over a year.", "Change", "password"),
     "no_2fa": ("shield-alert", "text_muted", "No 2FA code saved", "Worth adding where the site offers it.",
                "Add code", "totp_secret"),
+    "duplicate": ("copy", "text_muted", "Saved more than once", "Same site and username.", "Compare", ""),
 }
 
 
@@ -142,7 +144,7 @@ class HealthPage(Page):
             return
         report = svc.health()
         rows = {r.entry_id: r for r in svc.summaries()}
-        fix, consider = report.problem_count, len(report.of("no_2fa"))
+        fix, consider = report.problem_count, len({f.entry_id for kind in SUGGESTIONS for f in report.of(kind)})
         counts = (f"{plural(fix, 'item')} to fix" if fix else "Nothing to fix") + \
                  (f", {consider} to consider" if consider else "")
         checked = report.passwords or report.cards
@@ -156,7 +158,10 @@ class HealthPage(Page):
                 "heart-pulse", "Nothing to check yet",
                 "Add a login or a card and Faraday checks it for weak, reused and old passwords, all offline."))
         for kind in GROUPS:
-            found = [(f, rows[f.entry_id]) for f in report.of(kind) if f.entry_id in rows]
+            if kind == "duplicate":
+                found = [(ids, rows[ids[0]]) for ids in report.duplicates if all(i in rows for i in ids)]
+            else:
+                found = [(f, rows[f.entry_id]) for f in report.of(kind) if f.entry_id in rows]
             if found:
                 found.sort(key=lambda pair: pair[1].title.lower())
                 self.groups.addWidget(self._group(kind, found))
@@ -216,6 +221,7 @@ class HealthPage(Page):
         self.ctx.service.restrict_files(done, failed)
 
     def _group(self, kind: str, found: List[tuple]) -> Card:
+        """``found``: (finding, row) pairs; for duplicates (ids of the logins, row of the newest)."""
         icon_name, role, title, why, action, field = GROUPS[kind]
         card = Card(margins=1, spacing=0)
         head = QHBoxLayout()
@@ -229,16 +235,22 @@ class HealthPage(Page):
         shown = found if kind in self._expanded else found[:SHOWN]
         for finding, row in shown:
             card.layout_.addWidget(divider())
-            line = Clickable(f"{row.title}: {finding.detail}")
+            detail, run, go = "", lambda _=False, r=row: self._fix(r, field), lambda r=row: self.ctx.navigate(r.type_id, r.entry_id)
+            if kind == "duplicate":
+                detail = f"{plural(len(finding), 'login')}, {row.subtitle or row.title}"
+                run = go = lambda _=False, ids=finding: MergeDialog(self.window(), self.ctx, ids).exec()
+            elif kind != "no_2fa":
+                detail = finding.detail
+            line = Clickable(f"{row.title}: {detail or finding.detail}")
             line.setFixedHeight(50)
             inner = QHBoxLayout(line)
             inner.setContentsMargins(16, 0, 12, 0)
             inner.setSpacing(12)
             inner.addWidget(Avatar(row.title, 30))
             inner.addWidget(ElidedLabel(row.title, "value"), 2)
-            inner.addWidget(ElidedLabel("" if kind == "no_2fa" else finding.detail, "muted"), 3)
-            inner.addWidget(button(action, on_click=lambda _=False, r=row: self._fix(r, field)))
-            line.activated.connect(lambda r=row: self.ctx.navigate(r.type_id, r.entry_id))
+            inner.addWidget(ElidedLabel(detail, "muted"), 3)
+            inner.addWidget(button(action, on_click=run))
+            line.activated.connect(go)
             card.layout_.addWidget(line)
         if len(shown) < len(found):
             card.layout_.addWidget(divider())

@@ -5,7 +5,7 @@ from datetime import datetime
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QBoxLayout, QDialog, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from ... import pin
+from ... import backup_reminder, pin
 from ...models.schema import REGISTRY
 from .. import theme
 from ..context import PAGE_MARGINS, Page, page_layout
@@ -71,6 +71,8 @@ class OverviewPage(Page):
         inner.setSpacing(28)
         self.pin_offer = self._build_pin_offer()
         inner.addWidget(self.pin_offer)
+        self.backup_offer = self._build_backup_offer()
+        inner.addWidget(self.backup_offer)
         favourites = QVBoxLayout()
         favourites.setSpacing(theme.SPACE["md"])
         fav_head = QHBoxLayout()
@@ -125,6 +127,42 @@ class OverviewPage(Page):
         row.addWidget(button("Set a PIN", on_click=self._set_pin))
         card.layout_.addLayout(row)
         return card
+
+    def _build_backup_offer(self) -> Card:
+        """Shown when a full backup is due, one offer at a time."""
+        card = Card("soft", margins=14, spacing=0)
+        row = QHBoxLayout()
+        row.setSpacing(theme.SPACE["md"])
+        row.addWidget(IconLabel("archive", 18, "accent_text"))
+        self.backup_text = label("", wrap=True)
+        row.addWidget(self.backup_text, 1)
+        row.addWidget(button("Later", "ghost", on_click=self._backup_later))
+        row.addWidget(button("Back up now", on_click=lambda: self.ctx.navigate("backups")))
+        card.layout_.addLayout(row)
+        return card
+
+    def _backup_later(self):
+        backup_reminder.later(self.ctx.service.path)
+        self.backup_offer.hide()
+
+    def _show_backup_offer(self):
+        reason = None if self._pin_offered() else self.ctx.service.backup_due()
+        self.backup_offer.setVisible(bool(reason))
+        if reason == backup_reminder.OLD:
+            self.backup_text.setText(f"Your last full backup was {self._when(backup_reminder.last(self.ctx.service.path))}, "
+                                     "and the vault has changed since.")
+        elif reason:
+            self.backup_text.setText("Faraday knows of no full backup of this vault. Snapshots stay on this PC, "
+                                     "so they are lost if its drive fails.")
+
+    @staticmethod
+    def _when(copied) -> str:
+        text = relative(copied)
+        return text if text.endswith("ago") else f"on {text}"
+
+    @staticmethod
+    def _pin_offered() -> bool:
+        return not pin.offer_shown() and not pin.pin_enabled()
 
     def _decline_pin(self):
         pin.mark_offer_shown()
@@ -183,7 +221,8 @@ class OverviewPage(Page):
         self.empty.setVisible(not rows)
         self.filled.setVisible(bool(rows))
         self.new.setVisible(bool(rows))  # an empty vault has its own, in the middle of the page
-        self.pin_offer.setVisible(not pin.offer_shown() and not pin.pin_enabled())
+        self.pin_offer.setVisible(self._pin_offered())
+        self._show_backup_offer()
         self._fill_favourites([r for r in rows if r.favorite])
         self._fill_recent([r for r in rows if not r.opaque])
         self._fill_health(bool(backups))

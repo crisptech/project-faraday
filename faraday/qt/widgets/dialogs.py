@@ -14,7 +14,8 @@ from PySide6.QtWidgets import (
 from ... import pin as pin_store
 from .. import theme
 from ..services import diagnostics
-from .common import IconLabel, SecretLineEdit, alive, button, label
+from .common import IconLabel, alive, button, label
+from .master_password import MasterPasswordEdit
 
 
 class FaradayDialog(QDialog):
@@ -149,7 +150,7 @@ class PasswordPromptDialog(FaradayDialog):
         self.password: Optional[bytes] = None
         self.body.addLayout(_heading("shield-alert" if danger else "lock", "danger" if danger else "accent",
                                      title, prompt))
-        self.edit = SecretLineEdit("Master password", caps_hint=True)
+        self.edit = MasterPasswordEdit(lambda: (title, prompt), "Master password")
         self.body.addWidget(self.edit)
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
@@ -160,6 +161,9 @@ class PasswordPromptDialog(FaradayDialog):
         self.body.addWidget(self.error)
         self.add_button("Cancel", "ghost", self.reject)
         self.ok = self.add_button(confirm_text, "danger" if danger else "primary", self._submit, default=True)
+        self.edit.secureChanged.connect(lambda secure: self.ok.setVisible(not secure))
+        self.ok.setVisible(not self.edit.secure)
+        self.edit.setFocus()
         self.edit.returnPressed.connect(self._submit)
 
     def _submit(self):

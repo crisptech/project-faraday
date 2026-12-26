@@ -55,6 +55,7 @@ from .filelock import VaultFileLock
 from .storage import serialize_vault_data, deserialize_vault_data
 from .security import private_folder, secure_delete_file
 from ..models.entry import BaseEntry, _utc_now, clean_tags
+from ..models.merge import merge_logins
 from ..models.opaque_entry import OpaqueEntry
 from ..models.crypto_entry import CryptoEntry
 from ..models.credential_entry import CredentialEntry
@@ -575,6 +576,34 @@ class VaultManager:
     def restore_entry(self, entry_id: str) -> None:
         """Take an entry back out of the trash."""
         self._change_optional([entry_id], deleted_at="")
+
+    def merge_entries(self, kept_id: str, other_ids: Iterable[str]) -> List[str]:
+        """Merge logins into ``kept_id`` and move the others to the trash, unchanged, with a single save.
+
+        Returns what the kept login took over. Raises MergeConflict, and
+        changes nothing, if something would be lost.
+        """
+        other_ids = list(dict.fromkeys(other_ids))
+        if not other_ids or kept_id in other_ids:
+            raise ValueError("Choose at least two different logins")
+        took: List[str] = []
+
+        def change():
+            logins = [self._entries.get(entry_id) for entry_id in (kept_id, *other_ids)]
+            for entry in logins:
+                if not isinstance(entry, CredentialEntry) or entry.is_trashed:
+                    raise ValueError("Only logins that are not in the trash can be merged")
+            merged, taken = merge_logins(logins[0], logins[1:])
+            self._carry_over(logins[0], merged)
+            merged.update_modified()
+            self._entries[kept_id] = merged
+            deleted_at = _utc_now().isoformat()
+            for entry in logins[1:]:
+                self._entries[entry.entry_id] = entry.with_changes(deleted_at=deleted_at)
+            took.extend(taken)
+        self._mutate(change)
+        self._update_activity()
+        return took
 
     def list_trash(self) -> List[BaseEntry]:
         """Entries in the trash, unreadable ones included."""

@@ -1,7 +1,9 @@
 """Offscreen tests of the Qt GUI against throwaway vaults."""
 
+import re
+
 import pytest
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPlainTextEdit
 
 from faraday.models.schema import REGISTRY
@@ -173,6 +175,15 @@ def test_stylesheet_fully_substituted_for_every_theme():
         pal = theme.build_palette(theme_id)
         assert "$" not in theme.stylesheet(pal), theme_id
         assert pal.dark == themes.is_dark(theme_id)
+
+
+def test_the_stylesheet_names_one_font_that_exists(qapp):
+    """For a list of fonts Qt goes through every installed one first, which takes about 0.2 s at each start."""
+    from faraday.qt import theme
+    theme.load_fonts()
+    named = {name.strip() for name in re.findall(r"font-family:([^;]+);", theme.stylesheet(theme.current()))}
+    assert named == {'"IBM Plex Mono"'}
+    assert "IBM Plex Mono" in QFontDatabase.families()
 
 
 def test_text_is_readable_in_every_theme_and_accent():

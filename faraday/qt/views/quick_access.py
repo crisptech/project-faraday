@@ -21,7 +21,8 @@ from ..design import motion
 from ..design.components import keycap
 from ..services import actions, autotype
 from ..services.vault_service import EntrySummary
-from ..widgets.common import SecretLineEdit, alive, button, label
+from ..widgets.common import alive, button, label
+from ..widgets.master_password import MasterPasswordEdit
 from ..widgets.title_bar import Mark
 from .command_palette import HINT_MARGIN, copy_for, copy_hints, hint_area, rank, show_hints, type_hints
 from .entries_view import EntryDelegate, EntryListModel
@@ -82,10 +83,13 @@ class QuickAccess(QWidget):
         box.setSpacing(8)
         self.caption = label("Master password", "muted")
         box.addWidget(self.caption)
-        self.password = SecretLineEdit("", caps_hint=True, large=True)
+        self.password = MasterPasswordEdit(
+            lambda: (self.locked_title.text(), "Enter your master password to open it."), large=True)
         self.password.edit.setAccessibleName("Master password")
         self.password.returnPressed.connect(self._unlock)
-        self.password.edit.installEventFilter(self)
+        self.password.askingChanged.connect(lambda on: setattr(self, "_asking", on))  # switching is not leaving
+        for w in (self.password.edit, self.password.open_button):
+            w.installEventFilter(self)
         box.addWidget(self.password)
         self.hello_btn = button("Use Windows Hello", "", "fingerprint-pattern", self._unlock_with_hello)
         box.addWidget(self.hello_btn)
@@ -201,6 +205,7 @@ class QuickAccess(QWidget):
         else:
             self.locked_title.setText(f"{vault_title(path)} is locked" if path else "No vault yet. Create one in Faraday first.")
             self._busy(False)
+            self.password.reset_mode()
             self.error.hide()
             for w in (self.caption, self.password):
                 w.setVisible(bool(path))

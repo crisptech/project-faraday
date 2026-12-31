@@ -113,7 +113,7 @@ class TitleBar(QFrame):
         self.busy.hide()
         right.addWidget(self.busy)
         right.addSpacing(8)
-        self.generate = icon_button("wand-sparkles", "Password generator (Ctrl+G)", open_generator)
+        self.generate = icon_button("dices", "Password generator (Ctrl+G)", open_generator)
         self.lock = icon_button("lock", "Lock vault (Ctrl+L)", lock)
         right.addWidget(self.generate)
         right.addWidget(self.lock)

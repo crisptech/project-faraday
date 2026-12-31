@@ -9,7 +9,7 @@ from ..design.components import Clickable, page_header
 from ..widgets.common import Card, IconLabel, label
 
 TOOLS = (
-    ("generator", "wand-sparkles", "Password generator", "Random passwords and easy-to-type passphrases."),
+    ("generator", "dices", "Password generator", "Random passwords and easy-to-type passphrases."),
     ("health", "heart-pulse", "Vault health", "Weak, reused, old and leaked passwords, and cards about to expire."),
     ("transfer", "arrow-up-down", "Import and export", "Bring passwords in from another manager, or take yours out."),
     ("backups", "archive", "Backups", "Go back to an earlier snapshot, or export a verified copy."),

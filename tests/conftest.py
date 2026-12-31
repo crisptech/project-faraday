@@ -4,8 +4,8 @@ Shared test setup.
 Every test runs in its own temp folder with app data and the default vault
 folder redirected there, and with a guard that fails the test outright if
 anything tries to open, list, replace or delete a file under the repo's real
-``vaults/`` folder or the default ``Documents/Faraday`` folder, including through
-``pathlib``.
+``vaults/`` folder, the default ``Documents/Faraday`` folder or the folder with the
+user's own settings and access log, including through ``pathlib``.
 """
 
 import builtins
@@ -21,13 +21,15 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 
 
-def _real_vault_dirs():
-    """The repo's old vaults/ folder and the real default folder (Documents/Faraday)."""
+def _real_dirs():
+    """The repo's old vaults/ folder, the real default folder (Documents/Faraday) and the real settings folder."""
     from faraday.paths import documents_dir
-    return [os.path.normcase(os.path.realpath(str(p))) for p in (REPO / "vaults", documents_dir() / "Faraday")]
+    settings = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_CONFIG_HOME")
+    settings = Path(settings or Path.home() / ("AppData/Local" if os.name == "nt" else ".config")) / "FaradayVault"
+    return [os.path.normcase(os.path.realpath(str(p))) for p in (REPO / "vaults", documents_dir() / "Faraday", settings)]
 
 
-REAL_VAULT_DIRS = _real_vault_dirs()
+REAL_DIRS = _real_dirs()
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 FAST_KDF = {"time_cost": 1, "memory_cost": 8, "parallelism": 1}
 PASSWORD = b"correct horse battery staple"
@@ -67,25 +69,32 @@ def hello(monkeypatch):
     return fake
 
 
-def _is_real_vault_path(path) -> bool:
+def _is_real_path(path) -> bool:
     try:
         resolved = os.path.normcase(os.path.realpath(os.fspath(path)))
     except (TypeError, ValueError):
         return False
-    return any(resolved == d or resolved.startswith(d + os.sep) for d in REAL_VAULT_DIRS)
+    return any(resolved == d or resolved.startswith(d + os.sep) for d in REAL_DIRS)
 
 
 def _guarded(fn, name):
     def wrapper(*args, **kwargs):
         for arg in args[:2]:
-            if isinstance(arg, (str, bytes, os.PathLike)) and _is_real_vault_path(arg):
-                raise AssertionError(f"Test tried to {name} the real vault folder: {arg}")
+            if isinstance(arg, (str, bytes, os.PathLike)) and _is_real_path(arg):
+                raise AssertionError(f"Test tried to {name} a real folder of the user: {arg}")
         return fn(*args, **kwargs)
     return wrapper
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
+def isolated(tmp_path):
+    # Its own patches: a test that calls monkeypatch.undo() must not end up in the user's real folders.
+    with pytest.MonkeyPatch.context() as patches:
+        _isolate(tmp_path, patches)
+        yield tmp_path
+
+
+def _isolate(tmp_path, monkeypatch):
     appdata = tmp_path / "appdata"
     vaults = tmp_path / "vaults"
     appdata.mkdir()
@@ -107,7 +116,6 @@ def isolated(tmp_path, monkeypatch):
         monkeypatch.setattr(accessor, name, staticmethod(_guarded(getattr(accessor, name), name)))
     for name in ("copy", "copy2", "copyfile", "move", "rmtree"):
         monkeypatch.setattr(shutil, name, _guarded(getattr(shutil, name), name))
-    yield tmp_path
 
 
 @pytest.fixture

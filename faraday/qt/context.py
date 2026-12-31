@@ -11,6 +11,7 @@ from typing import Callable, Optional
 
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
+from ..models.schema import lowered
 from ..settings import AppSettings, save_settings
 from .design.tokens import PAGE
 from .services.clipboard import ClipboardService
@@ -50,7 +51,7 @@ class AppContext:
 
     def copy_secret(self, parent: QWidget, text: str, label: str) -> bool:
         from .services.guard import SENSITIVE
-        if not self.guard.require(SENSITIVE, parent, f"copy the {label.lower()}"):
+        if not self.guard.require(SENSITIVE, parent, f"copy the {lowered(label)}"):
             return False
         self.clipboard.copy(text, f"{label} copied", secret=True)
         return True

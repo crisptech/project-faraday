@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Callable, List, Optional
 
 from PySide6.QtCore import QAbstractListModel, QEvent, QItemSelection, QItemSelectionModel, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QKeyEvent, QKeySequence, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeyEvent, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
     QBoxLayout, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QMenu,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate, QToolTip, QVBoxLayout, QWidget,
@@ -19,12 +19,12 @@ from PySide6.QtWidgets import (
 from ... import totp
 from ...generator.password import estimate_entropy, strength_label
 from ...models import schema
-from ...models.schema import REGISTRY, TypeSpec, is_secret, spec_for
+from ...models.schema import REGISTRY, TypeSpec, is_secret, lowered, spec_for
 from .. import icons, theme
 from ..context import Page
 from ..design import motion
 from ..design.components import Avatar, ElidedLabel, FlowLayout, WrappedText, chip, paint_avatar
-from ..design.tokens import FIELD_ROW, LIST_PANE, LIST_PANE_MIN
+from ..design.tokens import FIELD_ROW, LIST_PANE, LIST_PANE_MIN, TYPE
 from ..formats import local_time, plural, relative
 from ..services import actions
 from ..services.guard import SENSITIVE
@@ -92,10 +92,16 @@ BADGES = (("breached", "Leaked", "danger"), ("weak", "Weak", "danger"), ("reused
           ("expiring", "Expiring", "warning"))
 
 
+def finding_badge(flags) -> Optional[tuple]:
+    """(kind, text, colour role) of the most urgent finding worth a label, or None."""
+    return next((badge for badge in BADGES if badge[0] in flags), None)
+
+
 def row_badges(row: EntrySummary, flags) -> List[tuple]:
     """(text, colour role) for the small labels at the end of a row."""
     out = [("2FA", "success")] if row.has_totp and row.type_id == "credential" else []
-    return out + next(([(text, role)] for kind, text, role in BADGES if kind in flags), [])
+    found = finding_badge(flags)
+    return out + ([found[1:]] if found else [])
 
 
 class EntryDelegate(QStyledItemDelegate):
@@ -117,7 +123,7 @@ class EntryDelegate(QStyledItemDelegate):
             return []
         if spec.type_id == "two_factor" and row.has_totp:
             return [("code", "copy", "2FA code")]
-        keys = [(k, icon, spec.field(k).label.lower()) for k, icon in
+        keys = [(k, icon, lowered(spec.field(k).label)) for k, icon in
                 ((spec.primary_copy, "copy"), (spec.primary_secret, "key-round")) if k]
         return keys
 
@@ -144,12 +150,12 @@ class EntryDelegate(QStyledItemDelegate):
         painter.setFont(option.font)
         paint_avatar(painter, QRectF(rect.left() + 10, middle - 16, 34, 34), row.title, tile_icon(row))
 
-        right = rect.right() - 10
+        right = below = rect.right() - 10  # where the name ends, and the line under it
         buttons = self._buttons(rect, row) if hover else []
         for box, _key, icon_name, _text in buttons:
             painter.drawPixmap(box.left() + 6, box.top() + 6,
                                icons.pixmap(icon_name, p.accent_text if icon_name == "key-round" else p.text, 16))
-            right = min(right, box.left() - 6)
+            right = below = min(right, box.left() - 6)
         font = QFont(option.font)
         if not buttons:
             font.setPixelSize(theme.font_px(11))
@@ -159,13 +165,13 @@ class EntryDelegate(QStyledItemDelegate):
             high = fm.height() + 4
             for text, role in reversed(row_badges(row, self.flags(row.entry_id))):
                 wide = fm.horizontalAdvance(text) + 14
-                box = QRect(right - wide, middle - high // 2 + 1, wide, high)
+                box = QRect(below - wide, middle + 1, wide, high)  # on the second line, so the name keeps its room
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(QColor(p.surface_alt))
                 painter.drawRoundedRect(box, 4, 4)
                 painter.setPen(QColor(getattr(p, role)))
                 painter.drawText(box, Qt.AlignCenter, text)
-                right = box.left() - 4
+                below = box.left() - 4
 
         left = rect.left() + 56
         width = right - left - 4
@@ -188,6 +194,7 @@ class EntryDelegate(QStyledItemDelegate):
         painter.setFont(font)
         painter.setPen(QColor(p.text_muted))
         fm = painter.fontMetrics()
+        width = below - left - 4
         painter.drawText(QRect(left, middle + 2, width, fm.height()), Qt.AlignLeft | Qt.AlignVCenter,
                          fm.elidedText(sub, Qt.ElideRight, width))
         painter.restore()
@@ -213,6 +220,14 @@ class EntryDelegate(QStyledItemDelegate):
             QToolTip.showText(event.globalPos(), f"Copy {hit[3]}", view)
             return True
         return super().helpEvent(event, view, option, index)
+
+
+class ItemList(QListView):
+    """Several items are selected with Ctrl and Shift only. A click that slides onto the next row stays a click."""
+
+    def mouseMoveEvent(self, event):
+        if not event.buttons() & Qt.LeftButton:
+            super().mouseMoveEvent(event)
 
 
 # ---------------------------------------------------------------- detail pane
@@ -320,8 +335,9 @@ class FieldRow(ValueRow):
         note, extra = (), None
         if f.generator:
             strength = strength_label(estimate_entropy(text))
-            role = STRENGTH_ROLES[strength]
-            note = (strength, "error" if role == "danger" else role)
+            found = finding_badge(ctx.service.flags(entry_id))
+            word, role = found[1:] if found else (strength, STRENGTH_ROLES[strength])  # strong is no comfort if it leaked
+            note = (word, "error" if role == "danger" else role)
         if (spec.type_id, f.key) == ("credential", "url") and actions.web_address(text):
             extra = icon_button("external-link", "Open website", lambda: actions.open_website(text), size=16)
         super().__init__(
@@ -645,15 +661,39 @@ class EntryDetail(QWidget):
     def _entry(self):
         return self.ctx.service.entry(self.entry_id) if self.entry_id else None
 
+    def add_actions(self, menu: QMenu):
+        """What the open item can do besides showing itself: the menu of its row in the list."""
+        entry, ctx = self._entry(), self.ctx
+        spec, entry_id = spec_for(entry), self.entry_id
+        main = spec.primary_secret or spec.primary_copy
+        live = actions.current_code(entry) is not None
+        for key in dict.fromkeys(k for k in (spec.primary_copy, spec.primary_secret) if k and getattr(entry, k, None)):
+            hint = "\tCtrl+C" if key == main and not (live and spec.type_id == "two_factor") else ""
+            menu.addAction(icons.icon("copy", size=16), f"Copy {lowered(spec.field(key).label)}{hint}",
+                           lambda k=key: actions.copy_field(ctx, self, entry_id, k))
+        if live:
+            hint = "\tCtrl+C" if spec.type_id == "two_factor" else ""
+            menu.addAction(icons.icon("copy", size=16), f"Copy 2FA code{hint}", lambda: actions.copy_code(ctx, self, entry_id))
+        if spec.type_id == "credential" and actions.web_address(entry.url):
+            menu.addAction(icons.icon("external-link", size=16), "Open website", lambda: actions.open_website(entry.url))
+        menu.addSeparator()
+        menu.addAction(icons.icon("pencil", size=16), "Edit\tF2", self.edit)
+        menu.addAction(icons.icon("star", size=16, fill=bool(entry.favorite)),
+                       "Remove from favourites" if entry.favorite else "Add to favourites", self.toggle_favorite)
+        self._add_last(menu, entry, "\tDel")
+
+    def _add_last(self, menu: QMenu, entry, hint: str = ""):
+        if entry.get_entry_type() == "document":
+            menu.addAction(icons.icon("download", size=16), "Export a copy", self.export_document)
+        menu.addSeparator()
+        menu.addAction(icons.icon("trash-2", theme.current().danger, 16), f"Move to trash{hint}", self.delete)
+
     def _more_menu(self, anchor: QWidget):
         entry = self._entry()
         if entry is None:
             return
         menu = QMenu(self)
-        if entry.get_entry_type() == "document":
-            menu.addAction(icons.icon("download", size=16), "Export a copy", self.export_document)
-            menu.addSeparator()
-        menu.addAction(icons.icon("trash-2", theme.current().danger, 16), "Move to trash", self.delete)
+        self._add_last(menu, entry)
         menu.exec(anchor.mapToGlobal(QPoint(0, anchor.height() + 4)))
         menu.deleteLater()
 
@@ -762,7 +802,7 @@ class CustomFields(QWidget):
 class EntryEditor(FaradayDialog):
     def __init__(self, parent, ctx, spec: TypeSpec, existing=None, on_saved=None, focus: str = "",
                  tags: Optional[List[str]] = None):
-        super().__init__(parent, f"Edit {spec.label.lower()}" if existing else f"New {spec.label.lower()}", 560)
+        super().__init__(parent, f"Edit {lowered(spec.label)}" if existing else f"New {lowered(spec.label)}", 560)
         self.ctx, self.spec, self.existing, self.on_saved = ctx, spec, existing, on_saved
         self._warned = False
         values = spec.values(existing) if existing else {}
@@ -777,9 +817,9 @@ class EntryEditor(FaradayDialog):
         fcol.setSpacing(4)
         self.inputs, self.messages = {}, {}
         for f in spec.editable_fields:
-            fcol.addWidget(label(f.label + (" (required)" if f.required else ""), "overline"))
+            fcol.addWidget(label(f.label + (" (required)" if spec.must_have(f) else ""), "overline"))
             widget = self._make_input(f, values.get(f.key, ""))
-            widget.setAccessibleName(f.label + (", required" if f.required else ""))
+            widget.setAccessibleName(f.label + (", required" if spec.must_have(f) else ""))
             (widget.currentTextChanged if isinstance(widget, QComboBox) else widget.textChanged).connect(self._edited)
             self.inputs[f.key] = widget
             fcol.addWidget(widget)
@@ -886,6 +926,8 @@ class EntryEditor(FaradayDialog):
     def _save(self):
         values = {k: self._read(w) for k, w in self.inputs.items()}
         errors, warnings = self.spec.validate(values)
+        if self.existing is None and "password" in self.spec.any_of and not values["password"]:
+            warnings.setdefault("password", "No password entered")
         for key in self.inputs:
             if key in errors:
                 self._set_state(key, errors[key], "error")
@@ -1006,7 +1048,7 @@ class EntriesView(Page):
         head = QHBoxLayout()
         head.setContentsMargins(10, 0, 4, 0)
         head.setSpacing(4)
-        name = ElidedLabel(self.title, "page")
+        self.name = name = ElidedLabel(self.title, "page")
         name.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         name.setToolTip(self.title)
         head.addWidget(name)
@@ -1014,7 +1056,8 @@ class EntriesView(Page):
         self.count = label("", "muted")
         head.addWidget(self.count)
         head.addStretch(1)
-        head.addWidget(icon_button("search", "Filter this list (Ctrl+F)", self.show_filter, size=16))
+        self.filter_btn = icon_button("search", "Filter this list (Ctrl+F)", self.show_filter, size=16)
+        head.addWidget(self.filter_btn)
         self.sort_btn = icon_button("arrow-up-down", "Sort", self._sort_menu, size=16)
         head.addWidget(self.sort_btn)
         head.addSpacing(4)
@@ -1032,7 +1075,7 @@ class EntriesView(Page):
         lcol.addWidget(self.filter)
 
         self.model = EntryListModel(self)
-        self.list = QListView()
+        self.list = ItemList()
         self.list.setProperty("bare", "true")
         self.list.setAccessibleName(self.title)
         self.list.setModel(self.model)
@@ -1044,6 +1087,8 @@ class EntriesView(Page):
         self.list.setSelectionMode(QListView.ExtendedSelection)
         self.list.selectionModel().selectionChanged.connect(self._selection_changed)
         self.list.activated.connect(lambda idx: self.detail.edit())
+        self.list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.list.customContextMenuRequested.connect(self._item_menu)
         self.list.installEventFilter(self)
         lcol.addWidget(self.list, 1)
         outer.addWidget(left)
@@ -1061,6 +1106,28 @@ class EntriesView(Page):
             roomy = width > LIST_PANE - 40
             self.new_btn.setText("New" if roomy else "")
             set_button_icon(self.new_btn)  # without text the icon needs no gap
+        self._fit_head()
+
+    def _fit_head(self):
+        """The title is shown whole for as long as it can be: first the count makes room, which the sidebar has too,
+        then the title gets smaller. While a filter is on, the count stays."""
+        buttons = [self.filter_btn, self.sort_btn] + ([self.new_btn] if not self.new_btn.isHidden() else [])
+        room = self.pane.width() - 24 - 14 - 8 - sum(b.sizeHint().width() + 4 for b in buttons)
+
+        def wide(role: str) -> int:
+            font = QFont(self.name.font())
+            font.setPixelSize(theme.font_px(TYPE[role]))
+            font.setWeight(QFont.DemiBold)
+            return QFontMetrics(font).horizontalAdvance(self.title) + 2
+        text = self.count.text()
+        count = self.count.sizeHint().width() + 8 if text else 0
+        keep = " " in text  # "3 of 18"
+        show = bool(text) and (keep or wide("page") + count <= room)
+        role = "page" if wide("page") + (count if show else 0) <= room else "heading"
+        self.count.setVisible(show)
+        if self.name.property("role") != role:
+            self.name.setProperty("role", role)
+            theme.repolish(self.name)
 
     def empty_state(self) -> QWidget:
         needle = self.filter.text().strip()
@@ -1069,12 +1136,12 @@ class EntriesView(Page):
             return EmptyState("search", f"Nothing matches \"{shown}\"", "The filter looks at names, tags and every field "
                               "that is not secret.", button("Clear filter", on_click=self._hide_filter))
         if self._all:
-            what = self.spec.label.lower() if self.spec else "item"
-            return EmptyState(self.spec.icon if self.spec else "layers", f"Select {'an' if what[0] in 'aeiou' else 'a'} {what}",
+            what = lowered(self.spec.label) if self.spec else "item"
+            return EmptyState(self.spec.icon if self.spec else "layers", f"Select {'an' if what[0] in 'aeiouA' else 'a'} {what}",
                               "Its details appear here.\nHold Ctrl or Shift to select several.")
         if self.spec:
-            text = f"Add {self.spec.label.lower()}" if self.spec.creatable else "Add a file"
-            return EmptyState(self.spec.icon, f"No {self.spec.plural.lower()} yet", self.spec.description,
+            text = f"Add {lowered(self.spec.label)}" if self.spec.creatable else "Add a file"
+            return EmptyState(self.spec.icon, f"No {lowered(self.spec.plural)} yet", self.spec.description,
                               button(text, "primary", "plus", self.new_entry))
         if self.key == "favorites":
             return EmptyState("star", "No favourites yet", "Star the items you use most and they show up here and on Home.")
@@ -1142,6 +1209,8 @@ class EntriesView(Page):
             self._syncing = False
         total = len(self._all)
         self.count.setText(f"{len(rows)} of {total}" if len(rows) != total else str(total) if total else "")
+        self.new_btn.setVisible(bool(total) or self.key == "favorites")  # an empty list has its own, beside it
+        self._fit_head()
         if several:
             self.detail.show_several(self.selected_rows())
         elif row < 0:
@@ -1225,6 +1294,32 @@ class EntriesView(Page):
                 self.filter.setText(self.filter.text() + typed)
                 return True
         return super().eventFilter(obj, event)
+
+    def _item_menu(self, pos: QPoint):
+        """The right mouse button, or the menu key, on the selected items."""
+        index = self.list.indexAt(pos)
+        if not index.isValid():
+            return
+        if not self.list.selectionModel().isSelected(index):
+            self._select_rows([index.row()])
+            self._selection_changed()
+        menu, panel = QMenu(self), self.detail.scroll.widget()
+        if isinstance(panel, SelectionPanel):
+            for key, text, icon_name, act in panel.actions_:
+                if key == "trash":
+                    menu.addSeparator()
+                ink = theme.current().danger if key == "trash" else None
+                menu.addAction(icons.icon(icon_name, ink, 16, fill=key == "unstar"),
+                               text + ("\tDel" if key == "trash" else ""), act)
+        elif self.detail.entry_id and spec_for(self.ctx.service.entry(self.detail.entry_id)):
+            self.detail.add_actions(menu)
+        if menu.actions():
+            self._open_menu(menu, self.list.viewport().mapToGlobal(pos))
+
+    def _open_menu(self, menu: QMenu, at: QPoint):
+        menu.exec(at)
+        if alive(menu):
+            menu.deleteLater()
 
     def _sort_menu(self):
         menu = QMenu(self)

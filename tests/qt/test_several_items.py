@@ -66,7 +66,7 @@ def test_ctrl_shift_and_select_all(page, qtbot):
     _click(qtbot, page, "Alpha")
     assert page.detail.entry_id and _panel(page) is None
     _click(qtbot, page, "Delta", Qt.ControlModifier)
-    assert _selected(page) == ["Alpha", "Delta"] and _panel(page).heading.text() == "2 items selected"
+    assert _selected(page) == ["Alpha", "Delta"] and _panel(page).heading.text() == "2 logins selected"
     assert page.detail.entry_id is None
     _click(qtbot, page, "Delta", Qt.ControlModifier)  # back to one: that item opens
     assert _selected(page) == ["Alpha"] and page.ctx.service.entry(page.detail.entry_id).site_note == "Alpha"

@@ -12,7 +12,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 
 from ... import totp
-from ...models.schema import is_secret, spec_for
+from ...models.schema import is_secret, lowered, spec_for
 from . import autotype
 from .guard import SENSITIVE
 
@@ -21,6 +21,8 @@ def copy_field(ctx, parent, entry_id: str, key: str) -> bool:
     entry = ctx.service.entry(entry_id)
     spec = spec_for(entry) if entry else None
     text = ctx.service.value(entry_id, key) if spec else ""
+    if spec and not text:
+        ctx.toast(f"This item has no {lowered(spec.field(key).label)}", "info")
     if not text:
         return False
     f = spec.field(key)

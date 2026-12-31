@@ -8,7 +8,13 @@ Select several items at once. Vaults keep the same format (version 1), and 4.3.0
 
 - **Several items at once**: hold Ctrl or Shift, or press Ctrl+A in a list. Then add or remove tags, change favourites, or move them all to the trash. The action PIN is asked once, and nothing changes if the save fails.
 - It is a single save. Tagging 50 items one by one took 50 saves and pushed out all 4 earlier snapshots in a test. Now it takes 1 and keeps all 4.
+- **Right-click menu**: right-click an item, or press the menu key, to copy, edit, favourite or delete it. With several selected it offers what can be done with all of them.
 - **Trash**: items deleted together are shown together, with one button to restore them all.
+- **Fixed**: an open item called its password "Very strong" even when it was reused or leaked. It now says "Reused" or "Leaked", as the list does.
+- **Fixed**: a login imported without a username or password could not be edited. A login now needs a username, a password or a two-factor secret, not all of them. A new login without a password asks once before it is saved.
+- **Fixed**: in a small window, page titles and item names were cut although there was room for them.
+- Copying a field an item does not have now says so, where nothing happened before.
+- The password generator has dice as its icon. The rule for a new master password (at least 8 characters) is shown before you type.
 - **Fixed**: a damaged or hostile vault or `.faraday` file could ask for any amount of memory or time before its password was checked. Faraday now refuses anything above 2 GB or 60 passes. Its own strongest setting uses 512 MB and 15.
 - **Backups**: if an interrupted password change left unused encrypted files behind, the Backups page shows them and offers to remove them. Files that the vault or a snapshot still needs are never offered.
 - **Fixed (documentation)**: the vault file format page left out one step of the key derivation (HKDF-SHA-256), so a program written from it could not open a vault. It also named the wrong authentication tag. The page now has every step and a short Python example.

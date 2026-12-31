@@ -169,7 +169,7 @@ show("credential", "GitHub")
 base = window.grab()
 from faraday.qt.views.command_palette import Command, CommandPalette  # noqa: E402
 palette = CommandPalette(window, ctx, [Command("Lock vault", "lock", lambda: None, "Ctrl+L"),
-                                       Command("Password generator", "wand-sparkles", lambda: None, "Ctrl+G")],
+                                       Command("Password generator", "dices", lambda: None, "Ctrl+G")],
                          lambda *a: None, lambda *a: None)
 palette.edit.setText("north")
 save("command-palette", over(base, palette, 110))

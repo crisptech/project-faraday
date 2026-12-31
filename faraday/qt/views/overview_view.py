@@ -49,7 +49,7 @@ class OverviewPage(Page):
         self.new = new = button("New item", "primary", "plus")
         new.clicked.connect(lambda: new_item_menu(ctx, new))
         head, self.subtitle = page_header(
-            "Home", "", button("Generate", "", "wand-sparkles", lambda: ctx.navigate("generator")), new)
+            "Home", "", button("Generate", "", "dices", lambda: ctx.navigate("generator")), new)
         col.addLayout(head)
 
         add, bring = button("New item", "primary", "plus"), QWidget()

@@ -171,7 +171,7 @@ class MainWindow(QMainWindow):
             return
         commands = [
             Command("Lock vault", "lock", lambda: self.lock("manual"), "Ctrl+L"),
-            Command("Password generator", "wand-sparkles", lambda: self.navigate("generator"), "Ctrl+G"),
+            Command("Password generator", "dices", lambda: self.navigate("generator"), "Ctrl+G"),
             Command("Home", "house", lambda: self.navigate("overview")),
             Command("Favourites", "star", lambda: self.navigate("favorites")),
             Command("All items", "layers", lambda: self.navigate("all")),
@@ -190,10 +190,10 @@ class MainWindow(QMainWindow):
             icon = "monitor" if theme_id == themes.SYSTEM else ("moon" if themes.is_dark(theme_id) else "sun")
             commands.append(Command(f"Theme: {themes.theme_name(theme_id)}", icon,
                                     lambda t=theme_id: self._set_mode(t)))
-        from ..models.schema import REGISTRY
+        from ..models.schema import REGISTRY, lowered
         for spec in REGISTRY.values():
             commands.append(Command(f"Go to {spec.plural}", spec.icon, lambda k=spec.type_id: self.navigate(k)))
-            commands.append(Command(f"New {spec.label.lower()}", "plus",
+            commands.append(Command(f"New {lowered(spec.label)}", "plus",
                                     lambda k=spec.type_id: (self.navigate(k), self.shell and self.shell.new_entry())))
 
         for tag in self.ctx.service.tags():

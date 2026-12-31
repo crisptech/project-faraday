@@ -399,8 +399,9 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
   secrets stay masked until you reveal them and mask themselves again after a short delay.
 - **Several items at once**: hold Ctrl or Shift, or press Ctrl+A, then add or remove tags, change favourites or move
   them all to the trash. It is one save, however many items there are. A filter takes hidden items out of the selection.
+- **Right-click menu**: copy, edit, favourite or delete an item from the list, or change all the selected ones.
 - **Editing**: forms with inline validation, tags and your own custom fields. Closing with unsaved changes asks
-  first. Logins can hold a two-factor secret
+  first. A login needs a username, a password or a two-factor secret, not all of them. Logins can hold a two-factor secret
   (base32 or an `otpauth://` link) and show the live code with a countdown.
 - **Trash**: deleted items stay for 30 days (configurable) and can be restored, together if they were deleted
   together. **Password history** on a login

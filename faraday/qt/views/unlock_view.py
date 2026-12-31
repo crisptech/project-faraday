@@ -21,6 +21,7 @@ from ..widgets.dialogs import FaradayDialog
 from ..widgets.master_password import MasterPasswordEdit
 from ..widgets.title_bar import Mark
 
+MIN_LENGTH = 8  # of a new master password
 LOCK_REASONS = {
     "auto_timeout": "Locked after a period of inactivity.",
     "session_lock": "Locked because Windows was locked or went to sleep.",
@@ -270,8 +271,10 @@ class CreateVaultDialog(FaradayDialog):
         self.body.addLayout(row)
 
         self.body.addWidget(label("Master password", "overline"))
-        self.pw1 = SecretLineEdit("Master password", meter=True, caps_hint=True)
-        self.pw2 = SecretLineEdit("Master password again")
+        self.pw1 = SecretLineEdit(f"At least {MIN_LENGTH} characters", meter=True, caps_hint=True)
+        self.pw1.setAccessibleName("Master password")
+        self.pw2 = SecretLineEdit()
+        self.pw2.setAccessibleName("Master password again")
         self.body.addWidget(self.pw1)
         self.body.addWidget(label("Repeat master password", "overline"))
         self.body.addWidget(self.pw2)
@@ -316,8 +319,8 @@ class CreateVaultDialog(FaradayDialog):
             return self._fail("A file with that name already exists. Faraday never overwrites an existing file.")
         if not os.path.isdir(os.path.dirname(os.path.abspath(path))):
             return self._fail("That folder does not exist.")
-        if len(pw1) < 8:
-            return self._fail("Use at least 8 characters for the master password.")
+        if len(pw1) < MIN_LENGTH:
+            return self._fail(f"Use at least {MIN_LENGTH} characters for the master password.")
         if pw1 != pw2:
             return self._fail("The two passwords do not match.")
         self.error.hide()

@@ -43,7 +43,7 @@ def set_button_icon(b):
         p.danger if b.property("variant") == "danger" else
         p.accent_text if b.property("variant") == "link" else p.text)
     gap = 4 if b.text() else 0
-    b.setIcon(icons.icon(b._icon_name, color, 16, gap=gap))
+    b.setIcon(icons.icon(b._icon_name, color, 16, fill=bool(b.property("filled")), gap=gap))
     b.setIconSize(QSize(16 + gap, 16))
 
 
@@ -208,7 +208,7 @@ class SecretLineEdit(QWidget):
         else:
             row.addWidget(self.reveal)
         if generator:
-            row.addWidget(icon_button("wand-sparkles", "Generate a strong password", self.generate))
+            row.addWidget(icon_button("dices", "Generate a strong password", self.generate))
         col.addLayout(row)
         self.meter = StrengthMeter() if meter else None
         if self.meter:

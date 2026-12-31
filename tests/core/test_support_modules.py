@@ -72,8 +72,22 @@ def test_validation_errors_and_warnings():
     assert "expiration_month" in errors and "card_number" in warnings
     with pytest.raises(ValueError):
         spec.build(bad)
-    errors, _ = REGISTRY["credential"].validate({"username": "", "password": ""})
-    assert set(errors) == {"username", "password"}
+    login = REGISTRY["credential"]
+    errors, _ = login.validate({"username": "", "password": " "})
+    assert errors == {"username": "Enter a username, a password or a two-factor secret"}
+    for key in ("username", "password"):  # one of them is enough
+        assert login.validate({key: "x"}) == ({}, {})
+
+
+def test_undoing_a_patch_keeps_the_test_away_from_the_real_folders(tmp_path, monkeypatch):
+    from faraday import access_log
+    from tests.conftest import REAL_DIRS
+    monkeypatch.undo()  # as tests do after a simulated failure
+    access_log.record("vault_locked", vault_path="x")
+    assert access_log.access_log_path() == tmp_path / "appdata" / "access_log.json" and access_log.load_events()
+    for folder in REAL_DIRS:
+        with pytest.raises(AssertionError):
+            open(os.path.join(folder, "any.json"))
 
 
 def test_documents_cannot_be_created_from_a_form():

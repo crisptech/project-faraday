@@ -244,7 +244,7 @@ class GeneratorPanel(QWidget):
 class GeneratorPage(Page):
     key = "generator"
     title = "Generator"
-    icon = "wand-sparkles"
+    icon = "dices"
     needs_vault = False
 
     def __init__(self, ctx, parent=None):

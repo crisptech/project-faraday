@@ -10,12 +10,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from ...models.entry import clean_tags
-from ...models.schema import REGISTRY
+from ...models.schema import REGISTRY, lowered
 from ..design.components import FlowLayout, WrappedText
 from ..formats import plural
 from ..services.guard import SENSITIVE
 from ..services.vault_service import EntrySummary
-from ..widgets.common import Banner, IconLabel, alive, button, label
+from ..widgets.common import Banner, IconLabel, alive, button, label, set_button_icon
 from ..widgets.dialogs import FaradayDialog, confirm, message
 from ..widgets.tags import tag_edit
 
@@ -101,11 +101,12 @@ class SelectionPanel(QWidget):
         head.addWidget(IconLabel("layers", 28, "accent"), 0, Qt.AlignTop)
         titles = QVBoxLayout()
         titles.setSpacing(6)
-        self.heading = WrappedText(f"{plural(len(rows), 'item')} selected", "title")
-        titles.addWidget(self.heading)
         kinds = Counter(r.type_id for r in self.rows)
-        parts = [plural(n, REGISTRY[k].label.lower(), REGISTRY[k].plural.lower()) for k, n in kinds.most_common()]
-        if parts:
+        parts = [plural(n, lowered(REGISTRY[k].label), lowered(REGISTRY[k].plural)) for k, n in kinds.most_common()]
+        one_kind = len(parts) == 1 and not skipped
+        self.heading = WrappedText(f"{parts[0] if one_kind else plural(len(rows), 'item')} selected", "title")
+        titles.addWidget(self.heading)
+        if parts and not one_kind:
             titles.addWidget(label(", ".join(parts), "muted", wrap=True))
         head.addLayout(titles, 1)
         col.addLayout(head)
@@ -114,6 +115,7 @@ class SelectionPanel(QWidget):
                                  "as it is." if skipped == 1 else f"{skipped} items could not be read by this version of "
                                  "Faraday and will be left as they are.", "warning", "triangle-alert"))
         self.buttons: Dict[str, QWidget] = {}
+        self.actions_: List[tuple] = []  # (key, text, icon, action), also for the menu of the list
         flow = FlowLayout()
         starred = sum(r.favorite for r in self.rows)
         for key, wanted, text, variant, icon_name, act in (
@@ -124,7 +126,11 @@ class SelectionPanel(QWidget):
             ("trash", self.rows, "Move to trash", "danger", "trash-2", self.trash),
         ):
             if wanted:
+                self.actions_.append((key, text, icon_name, act))
                 self.buttons[key] = button(text, variant, icon_name, act)
+                if key == "unstar":  # full, like the star of an item that is one
+                    self.buttons[key].setProperty("filled", True)
+                    set_button_icon(self.buttons[key])
                 flow.addWidget(self.buttons[key])
         col.addLayout(flow)
         col.addWidget(label("Press Esc to go back to one item.", "small", wrap=True))

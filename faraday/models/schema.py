@@ -104,6 +104,11 @@ class TypeSpec:
     primary_copy: Optional[str] = None   # non-secret quick copy (e.g. username)
     creatable: bool = True               # documents use their own add flow
     description: str = ""
+    any_of: Tuple[str, ...] = ()         # one of these is enough, even if they are marked as required
+
+    def must_have(self, f: FieldSpec) -> bool:
+        """Whether an item cannot be saved without this field."""
+        return f.required and f.key not in self.any_of
 
     def field(self, key: str) -> FieldSpec:
         for f in self.fields:
@@ -129,10 +134,13 @@ class TypeSpec:
     def validate(self, values: Dict[str, Any]) -> Tuple[Dict[str, str], Dict[str, str]]:
         """Return (errors, warnings) keyed by field."""
         errors, warnings = {}, {}
+        if self.any_of and not any(str(values.get(key) or "").strip() for key in self.any_of):
+            names = [lowered(self.field(key).label) for key in self.any_of]
+            errors[self.any_of[0]] = f"Enter a {', a '.join(names[:-1])} or a {names[-1]}"
         for f in self.editable_fields:
             raw = values.get(f.key, "")
             text = raw if isinstance(raw, str) else to_text(f, raw)
-            if f.required and not text.strip():
+            if self.must_have(f) and not text.strip():
                 errors[f.key] = f"{f.label} is required"
                 continue
             if not text.strip():
@@ -207,6 +215,11 @@ def from_text(f: FieldSpec, value: Any) -> Any:
     return text.strip()
 
 
+def lowered(name: str) -> str:
+    """``name`` as it is written inside a sentence. "API key" and "Wi-Fi network" keep their capitals."""
+    return name if any(ch.isupper() for ch in name[1:]) else name.lower()
+
+
 def _last4(value: Any) -> str:
     digits = "".join(ch for ch in str(value or "") if ch.isdigit())
     return f"ending {digits[-4:]}" if digits else ""
@@ -257,6 +270,7 @@ TYPES: Tuple[TypeSpec, ...] = (
         subtitle=lambda e: e.username if e.site_note else "",
         primary_secret="password", primary_copy="username",
         description="Usernames and passwords for sites and apps.",
+        any_of=("username", "password", "totp_secret"),
     ),
     TypeSpec(
         "card", "Card", "Cards", "credit-card", CardEntry,

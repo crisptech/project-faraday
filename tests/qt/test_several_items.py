@@ -143,8 +143,8 @@ def test_trash_takes_one_save_and_restore_all_brings_them_back(page, qtbot):
     trash = window.shell.current_page()
     restore = next(b for b in trash.findChildren(QPushButton) if b.text() == "Restore all 5")
     restore.click()
-    qtbot.waitUntil(lambda: not ctx.service.trash())
-    assert _saves(ctx) == before + 2 and len(ctx.service.summaries()) == 6
+    qtbot.waitUntil(lambda: len(ctx.service.summaries()) == 6)  # the trash is already empty while the save still runs
+    assert _saves(ctx) == before + 2 and not ctx.service.trash()
 
 
 def test_a_big_group_in_the_trash_is_short_until_asked(page, qtbot):

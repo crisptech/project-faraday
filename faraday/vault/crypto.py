@@ -19,6 +19,9 @@ ARGON2_PARALLELISM = 4
 ARGON2_SALT_LENGTH = 16
 ARGON2_HASH_LENGTH = 32
 NONCE_LENGTH = 12  # 96 bits for GCM
+# The most a file may ask for before its password is even checked. No version ever wrote more than 15 and 512 MB.
+ARGON2_MAX_TIME_COST = 60
+ARGON2_MAX_MEMORY_COST = 2 * 1024 * 1024  # 2 GB
 
 
 def get_argon2_params(security_level: str = "standard") -> dict:
@@ -59,6 +62,14 @@ def validate_argon2_params(time_cost: int, memory_cost: int, parallelism: int) -
     return True
 
 
+def refuse_excessive_argon2_params(time_cost: int, memory_cost: int, parallelism: int) -> None:
+    """Raise ValueError if a damaged or hostile file asks for far more work or memory than Faraday ever uses."""
+    if any(type(value) is not int for value in (time_cost, memory_cost, parallelism)):
+        raise ValueError("The key settings in this file are damaged")
+    if time_cost > ARGON2_MAX_TIME_COST or memory_cost > ARGON2_MAX_MEMORY_COST:
+        raise ValueError("This file asks for far more memory or time than Faraday ever uses. It is damaged, or was made to do harm")
+
+
 def wipe(secret: bytearray) -> None:
     """Overwrite a secret in place. Whoever else holds this bytearray sees zeros too."""
     secret[:] = bytes(len(secret))
@@ -90,6 +101,7 @@ class VaultCrypto:
         time_cost = time_cost if time_cost is not None else ARGON2_TIME_COST
         memory_cost = memory_cost if memory_cost is not None else ARGON2_MEMORY_COST
         parallelism = parallelism if parallelism is not None else ARGON2_PARALLELISM
+        refuse_excessive_argon2_params(time_cost, memory_cost, parallelism)
         if not validate_argon2_params(time_cost, memory_cost, parallelism):
             raise ValueError("Argon2 parameters do not meet minimum security requirements")
         raw_hash = argon2.low_level.hash_secret_raw(secret=bytes(self._password), salt=salt, time_cost=time_cost, memory_cost=memory_cost, parallelism=parallelism, hash_len=ARGON2_HASH_LENGTH, type=argon2.low_level.Type.ID)

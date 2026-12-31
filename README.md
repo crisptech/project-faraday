@@ -1,7 +1,7 @@
 # Project Faraday
 
 [![tests](https://github.com/crisptech/project-faraday/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/crisptech/project-faraday/actions/workflows/test.yml)
-![version](https://img.shields.io/badge/version-4.3.0-blue)
+![version](https://img.shields.io/badge/version-4.4.0-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
@@ -397,10 +397,13 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 - **Sidebar**: Home, Favourites, All items, the item types you use, your tags, Trash, Tools and Settings.
 - **Items**: a list you can filter and sort, and a detail pane for every type. Every field has a copy button;
   secrets stay masked until you reveal them and mask themselves again after a short delay.
+- **Several items at once**: hold Ctrl or Shift, or press Ctrl+A, then add or remove tags, change favourites or move
+  them all to the trash. It is one save, however many items there are. A filter takes hidden items out of the selection.
 - **Editing**: forms with inline validation, tags and your own custom fields. Closing with unsaved changes asks
   first. Logins can hold a two-factor secret
   (base32 or an `otpauth://` link) and show the live code with a countdown.
-- **Trash**: deleted items stay for 30 days (configurable) and can be restored. **Password history** on a login
+- **Trash**: deleted items stay for 30 days (configurable) and can be restored, together if they were deleted
+  together. **Password history** on a login
   shows its last 10 passwords.
 - **Documents**: files are encrypted into the vault and can be exported again (integrity-checked).
 - **Search palette (Ctrl+K)**: jump to any item or command, or copy a secret, two-factor code or username from there.
@@ -422,7 +425,8 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
   from the lock screen.
 - **Backups**: restore an automatic snapshot, or export a verified full backup including attachments. **Emergency
   sheet** makes a one-page PDF with where the vault is, how to open it, and empty lines to write the master
-  password on by hand after printing.
+  password on by hand after printing. If an interrupted password change left unused encrypted files behind, this page
+  offers to remove them.
 - **Vault health**: weak, reused, old and leaked passwords, and cards about to expire. See
   [Check for leaked passwords](#check-for-leaked-passwords).
 - **Merge duplicates**: Vault health lists logins you saved more than once for the same site and username. Compare them
@@ -450,7 +454,10 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 | Ctrl+K | Search items and commands |
 | Ctrl+N | New item of the current type |
 | F2 | Edit the selected item |
-| Delete | Move the selected item to the trash (when the list has focus) |
+| Delete | Move the selected items to the trash (when the list has focus) |
+| Ctrl+click, Shift+click, Shift+arrows | Select several items |
+| Ctrl+A | Select every item in the list (when the list has focus) |
+| Esc | Go back to one selected item (when the list has focus) |
 | Ctrl+C | Copy the selected item's main secret (when the list has focus) |
 | Ctrl+Shift+C | Copy the selected item's main secret, from anywhere in the window |
 | Tab | In quick access, with auto-type on: switch between copying and typing |

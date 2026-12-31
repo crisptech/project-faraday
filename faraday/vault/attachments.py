@@ -7,7 +7,7 @@ import os
 import re
 import uuid
 import hashlib
-from typing import Any, Dict, Iterator, Tuple
+from typing import Any, Dict, Iterator, Set, Tuple
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -19,6 +19,7 @@ from .security import private_folder, secure_delete_file
 
 NONCE_LENGTH = 12  # 96 bits for AES-GCM
 _REFERENCE = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_REFERENCE_BYTES = re.compile(_REFERENCE.pattern.encode("ascii"))
 
 
 def is_reference(value: Any) -> bool:
@@ -35,6 +36,14 @@ def find_references(value: Any) -> Iterator[str]:
     elif isinstance(value, (list, tuple)):
         for item in value:
             yield from find_references(item)
+
+
+def references_in(payload: bytes) -> Set[str]:
+    """Everything in a decrypted payload that has the form of a file reference, wherever it stands.
+
+    Finds item ids too. For deciding which files are still needed, too many is safe and too few is not.
+    """
+    return {found.group().decode("ascii") for found in _REFERENCE_BYTES.finditer(payload)}
 
 
 def swap_references(value: Any, new: Dict[str, str]) -> Any:

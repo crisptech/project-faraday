@@ -2,6 +2,17 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Version 4.4.0 - December 31, 2026
+
+Select several items at once. Vaults keep the same format (version 1), and 4.3.0 opens them too.
+
+- **Several items at once**: hold Ctrl or Shift, or press Ctrl+A in a list. Then add or remove tags, change favourites, or move them all to the trash. The action PIN is asked once, and nothing changes if the save fails.
+- It is a single save. Tagging 50 items one by one took 50 saves and pushed out all 4 earlier snapshots in a test. Now it takes 1 and keeps all 4.
+- **Trash**: items deleted together are shown together, with one button to restore them all.
+- **Fixed**: a damaged or hostile vault or `.faraday` file could ask for any amount of memory or time before its password was checked. Faraday now refuses anything above 2 GB or 60 passes. Its own strongest setting uses 512 MB and 15.
+- **Backups**: if an interrupted password change left unused encrypted files behind, the Backups page shows them and offers to remove them. Files that the vault or a snapshot still needs are never offered.
+- **Fixed (documentation)**: the vault file format page left out one step of the key derivation (HKDF-SHA-256), so a program written from it could not open a vault. It also named the wrong authentication tag. The page now has every step and a short Python example.
+
 ## Version 4.3.0 - December 26, 2026
 
 A backup reminder, merging duplicates, and a secure screen for the master password. Vaults keep the same format (version 1).

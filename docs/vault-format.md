@@ -25,7 +25,7 @@ The header is CBOR-encoded and contains only non-sensitive metadata:
     "kdf": "argon2id",        # Key derivation function identifier
     "kdf_params": {
         "time_cost": int,     # Argon2 time cost parameter
-        "memory_cost": int,   # Argon2 memory cost parameter (in KB)
+        "memory_cost": int,   # Argon2 memory cost parameter (in KiB)
         "parallelism": int    # Argon2 parallelism parameter
     }
 }
@@ -201,7 +201,7 @@ Entries whose `deleted_at` is older than the trash period (30 days by default) a
 }
 ```
 
-**Note**: The actual encrypted file is stored separately in `{vault_path}.attachments/{file_reference}.enc`. Files are encrypted individually using HKDF-derived keys (master key + file UUID as info parameter).
+**Note**: The actual encrypted file is stored separately in `{vault_path}.attachments/{file_reference}.enc`. Each file is encrypted with its own key, see [Attachment Storage Format](#attachment-storage-format).
 
 ### API Key Entry Format
 
@@ -247,12 +247,14 @@ Document attachments are stored separately from the vault file in a directory na
 
 Each attachment file is encrypted using:
 - **Key Derivation**: HKDF-SHA-256
-  - Input: Vault master key
+  - Input: Vault master key (the Argon2id output, not the vault encryption key; see [Encryption Details](#encryption-details))
+  - Salt: none
   - Info parameter: `faraday_attachment_{uuid}` (where uuid is the file reference UUID)
   - Output: 32-byte derived key
 - **Encryption**: AES-256-GCM
 - **Nonce**: 12-byte random nonce per file (stored at the beginning of the encrypted file)
-- **File format**: `[nonce (12 bytes)][ciphertext (variable length)]`
+- **Associated data**: none
+- **File format**: `[nonce (12 bytes)][ciphertext (variable length)][GCM tag (16 bytes)]`
 
 ### File Metadata
 
@@ -310,7 +312,7 @@ Since 4.0.0 this also covers unknown keys next to `entries` in the payload. Earl
 
 ## Faraday Archive (`.faraday`)
 
-An encrypted export of a whole vault uses the same container as a vault file (header, nonce, AES-256-GCM ciphertext, Argon2id key from the archive password). The decrypted payload is:
+An encrypted export of a whole vault uses the same container as a vault file (header, nonce, AES-256-GCM ciphertext) and derives its key from the archive password in the same two steps. The decrypted payload is:
 
 ```python
 {
@@ -331,9 +333,48 @@ On import, every document is re-encrypted under the destination vault's key with
 ## Encryption Details
 
 - **Algorithm**: AES-256-GCM
-- **Key Derivation**: Argon2id with parameters from header
-- **Nonce**: Unique random nonce per encryption (never reused)
-- **Authentication**: GCM/Poly1305 authentication tag included in ciphertext
+- **Key Derivation**: two steps
+  1. **Master key**: Argon2id (version 1.3) of the UTF-8 master password, with the salt and parameters from the header; 32 bytes
+  2. **Encryption key**: HKDF-SHA-256 of the master key, with no salt and the info parameter `faraday_encryption`; 32 bytes
+- **Limits**: readers should refuse extreme `kdf_params` before deriving the key, because the header is not authenticated until then. Faraday accepts a time cost of 3 to 60, a memory cost of 65536 to 2097152 KiB (2 GiB) and a parallelism of 1 to 16
+- **Nonce**: 12 random bytes, new for every encryption
+- **Associated data**: none
+- **Authentication**: 16-byte GCM tag at the end of the ciphertext
+
+The master key never encrypts anything itself. Using it directly as the AES key fails with an authentication error, the same as a wrong password.
+
+The steps in Python, with `argon2-cffi`, `cbor2` and `cryptography`:
+
+```python
+import argon2
+import cbor2
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+
+def decrypt_vault(data: bytes, password: str) -> dict:
+    header_end = 4 + int.from_bytes(data[:4], "big")
+    header = cbor2.loads(data[4:header_end])
+    nonce = data[header_end:header_end + 12]
+    ciphertext = data[header_end + 12:]           # Ends with the 16-byte tag
+
+    params = header["kdf_params"]
+    master_key = argon2.low_level.hash_secret_raw(
+        secret=password.encode("utf-8"),
+        salt=bytes.fromhex(header["salt"]),
+        time_cost=params["time_cost"],
+        memory_cost=params["memory_cost"],
+        parallelism=params["parallelism"],
+        hash_len=32,
+        type=argon2.low_level.Type.ID,
+    )
+    encryption_key = HKDF(
+        algorithm=hashes.SHA256(), length=32, salt=None, info=b"faraday_encryption"
+    ).derive(master_key)
+
+    return cbor2.loads(AESGCM(encryption_key).decrypt(nonce, ciphertext, None))
+```
 
 ## Serialization
 

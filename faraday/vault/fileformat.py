@@ -24,6 +24,8 @@ class VaultFile:
     @property
     def kdf_params(self) -> Dict[str, int]:
         params = self.header.get("kdf_params") or {}
+        if not isinstance(params, dict):
+            raise ValueError("The key settings in this file are damaged")
         return {
             "time_cost": params.get("time_cost", ARGON2_TIME_COST),
             "memory_cost": params.get("memory_cost", ARGON2_MEMORY_COST),

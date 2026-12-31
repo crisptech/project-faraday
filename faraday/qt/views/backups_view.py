@@ -18,8 +18,9 @@ from ...vault.errors import SnapshotPasswordError
 from .. import theme
 from ..context import Page, page_layout
 from ..design.components import FlowLayout, page_header
-from ..formats import relative
+from ..formats import plural, relative
 from ..services import emergency_sheet
+from ..services.guard import SENSITIVE
 from ..widgets.common import Banner, Card, EmptyState, IconLabel, alive, button, divider, label
 from ..widgets.dialogs import BusyDialog, PasswordPromptDialog, confirm, message
 from .unlock_view import vault_title
@@ -87,12 +88,38 @@ class BackupsPage(Page):
         self.rows.setSpacing(6)
         self.card.layout_.addLayout(self.rows)
         col.addWidget(self.card)
+        self.unused = {}
+        self.unused_card = Card(margins=18, spacing=4)
+        line = QHBoxLayout()
+        text = QVBoxLayout()
+        text.setSpacing(4)
+        self.unused_text = label("", "strong", wrap=True)
+        text.addWidget(self.unused_text)
+        text.addWidget(label("Left behind by an interrupted password change or a restored snapshot. Neither this vault "
+                             "nor its snapshots use them.", "small", wrap=True))
+        line.addLayout(text, 1)
+        self.unused_button = button("Remove", "", "trash-2", self._remove_unused)
+        self.unused_button.setAccessibleName("Remove the unused encrypted files")
+        line.addWidget(self.unused_button, 0, Qt.AlignVCenter)
+        self.unused_card.layout_.addLayout(line)
+        self.unused_card.hide()
+        col.addWidget(self.unused_card)
         col.addStretch(1)
         page_layout(self, content)
 
     # ---------------------------------------------------------------- refresh
 
+    def _show_unused(self, found):
+        if alive(self):
+            self.unused = found if self.ctx.service.is_unlocked else {}
+            self.unused_text.setText(self._unused_name() if self.unused else "")
+            self.unused_card.setVisible(bool(self.unused))
+
+    def _unused_name(self) -> str:
+        return f"{plural(len(self.unused), 'unused encrypted file')}, {_size(sum(self.unused.values()))}"
+
     def on_show(self, entry_id=None):
+        self.ctx.service.find_unused_documents(self._show_unused)
         while self.rows.count():
             item = self.rows.takeAt(0)
             if item.widget() is not None:
@@ -198,6 +225,31 @@ class BackupsPage(Page):
                 message(parent, "Could not restore the snapshot",
                         f"Nothing was changed.\n\nDetails: {str(exc) or type(exc).__name__}", "error")
         self.ctx.service.restore_backup(path, password, done, failed)
+
+    def _remove_unused(self):
+        agreed = dict(self.unused)
+        if not agreed or not self.ctx.guard.require(SENSITIVE, self, "remove the unused files") or not alive(self):
+            return
+        if not confirm(self, "Remove these files for good?",
+                       f"{self._unused_name()}. This cannot be undone. If you replaced this vault with another copy of it, "
+                       "that copy may still need them. Keep them in that case.", "Remove", danger=True) or not alive(self):
+            return
+        self._show_busy("Removing the files...")
+
+        def done(count):
+            self._hide_busy()
+            self.ctx.toast(f"{plural(count, 'file')} removed")
+            if alive(self):
+                self.ctx.service.find_unused_documents(self._show_unused)
+
+        def failed(exc):
+            self._hide_busy()
+            parent = self._parent()
+            if parent is not None:
+                message(parent, "Could not remove the files", str(exc) or type(exc).__name__, "error")
+            if alive(self):
+                self.ctx.service.find_unused_documents(self._show_unused)
+        self.ctx.service.remove_unused_documents(agreed, done, failed)
 
     def _export(self):
         folder = QFileDialog.getExistingDirectory(self, "Choose where to save the backup")

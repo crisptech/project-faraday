@@ -9,10 +9,10 @@ import os
 from datetime import datetime
 from typing import Callable, List, Optional
 
-from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen
+from PySide6.QtCore import QAbstractListModel, QEvent, QItemSelection, QItemSelectionModel, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QKeyEvent, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
-    QBoxLayout, QCheckBox, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QMenu,
+    QBoxLayout, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QMenu,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate, QToolTip, QVBoxLayout, QWidget,
 )
 
@@ -34,6 +34,8 @@ from ..widgets.common import (
     set_button_icon, set_icon_name,
 )
 from ..widgets.dialogs import FaradayDialog, confirm, message
+from ..widgets.tags import tag_edit
+from .bulk import SelectionPanel
 from .new_item import new_item_menu
 
 MASK = "\u2022" * 12
@@ -516,6 +518,15 @@ class EntryDetail(QWidget):
         self.entry_id = self.avatar = None
         self.scroll.setWidget(self.entries_view.empty_state())
 
+    def show_several(self, rows: List[EntrySummary]):
+        """No item is open while several are selected, so nothing secret can be copied or edited by accident."""
+        self.entry_id = self.avatar = None
+        panel = SelectionPanel(self.ctx, self.entries_view, rows)
+        side = 18 if self._is_narrow() else 32
+        panel.layout().setContentsMargins(side, 28, side, 28)
+        panel.setMaximumWidth(860)
+        self.scroll.setWidget(panel)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self.narrow != self._is_narrow() and self.entry_id:
@@ -748,17 +759,6 @@ class CustomFields(QWidget):
         return out
 
 
-class TagCompleter(QCompleter):
-    """Completes the tag being typed in a comma-separated list."""
-
-    def pathFromIndex(self, index):
-        typed = self.widget().text().rpartition(",")[0]
-        return (f"{typed}, " if typed else "") + super().pathFromIndex(index)
-
-    def splitPath(self, path):
-        return [path.rpartition(",")[2].strip().lstrip("#")]
-
-
 class EntryEditor(FaradayDialog):
     def __init__(self, parent, ctx, spec: TypeSpec, existing=None, on_saved=None, focus: str = "",
                  tags: Optional[List[str]] = None):
@@ -789,12 +789,7 @@ class EntryEditor(FaradayDialog):
             fcol.addWidget(msg)
             fcol.addSpacing(8)
         fcol.addWidget(label("Tags", "overline"))
-        self.tags = QLineEdit(", ".join((existing.tags if existing else tags) or []))
-        self.tags.setPlaceholderText("Separate with commas, e.g. work, finance")
-        self.tags.setAccessibleName("Tags")
-        completer = TagCompleter(list(ctx.service.tags()), self.tags)
-        completer.setCaseSensitivity(Qt.CaseInsensitive)
-        self.tags.setCompleter(completer)
+        self.tags = tag_edit(ctx.service.tags(), (existing.tags if existing else tags) or [])
         fcol.addWidget(self.tags)
         fcol.addSpacing(8)
         fcol.addWidget(label("Custom fields", "overline"))
@@ -1046,7 +1041,8 @@ class EntriesView(Page):
         self.list.setUniformItemSizes(True)
         self.list.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.list.selectionModel().currentChanged.connect(self._current_changed)
+        self.list.setSelectionMode(QListView.ExtendedSelection)
+        self.list.selectionModel().selectionChanged.connect(self._selection_changed)
         self.list.activated.connect(lambda idx: self.detail.edit())
         self.list.installEventFilter(self)
         lcol.addWidget(self.list, 1)
@@ -1075,7 +1071,7 @@ class EntriesView(Page):
         if self._all:
             what = self.spec.label.lower() if self.spec else "item"
             return EmptyState(self.spec.icon if self.spec else "layers", f"Select {'an' if what[0] in 'aeiou' else 'a'} {what}",
-                              "Its details appear here.")
+                              "Its details appear here.\nHold Ctrl or Shift to select several.")
         if self.spec:
             text = f"Add {self.spec.label.lower()}" if self.spec.creatable else "Add a file"
             return EmptyState(self.spec.icon, f"No {self.spec.plural.lower()} yet", self.spec.description,
@@ -1119,31 +1115,71 @@ class EntriesView(Page):
 
     def _apply_filter(self, select: Optional[str] = None, changed: bool = False):
         """Fill the list. ``changed`` means the items themselves may differ, so the open one is redrawn too."""
-        select, before = select or self.detail.entry_id, self.list.currentIndex().row()
+        chosen = self.selected_rows()
+        before = self.model.row_of(chosen[0].entry_id) if chosen else -1
+        select = select or self.detail.entry_id
         needle = self.filter.text().strip().lower()
         rows = [r for r in self._all if needle in r.search_text] if needle else self._all
-        self._syncing = True
+        self._syncing, several = True, False
         try:
             self.model.set_rows(rows)
+            if not select and len(chosen) > 1:  # keep what is still in the list, and only that
+                ids = {r.entry_id for r in chosen}
+                left = [i for i, r in enumerate(rows) if r.entry_id in ids]
+                if len(left) > 1:
+                    if len(self.selected_rows()) != len(left):  # the list was filled anew
+                        self._select_rows(left)
+                    several = True
+                elif left:
+                    select = rows[left[0]].entry_id
             row = self.model.row_of(select) if select else -1
-            if row < 0 <= before and changed and rows and all(r.entry_id != select for r in self._all):
+            if not several and row < 0 <= before and changed and rows and all(r.entry_id != select for r in self._all):
                 row = min(before, len(rows) - 1)  # the open item was deleted: go on with the next one
                 select = rows[row].entry_id
-            if row >= 0:
-                self.list.setCurrentIndex(self.model.index(row))
+            if row >= 0 and [r.entry_id for r in self.selected_rows()] != [select]:
+                self._select_rows([row])
         finally:
             self._syncing = False
         total = len(self._all)
         self.count.setText(f"{len(rows)} of {total}" if len(rows) != total else str(total) if total else "")
-        if row < 0:
+        if several:
+            self.detail.show_several(self.selected_rows())
+        elif row < 0:
             self.detail.clear()
         elif changed or self.detail.entry_id != select:
             self.detail.show_entry(select)
 
-    def _current_changed(self, current, _previous):
-        row = current.data(Qt.UserRole) if current.isValid() else None
-        if row and not self._syncing:
-            self.detail.show_entry(row.entry_id)
+    def selected_rows(self) -> List[EntrySummary]:
+        """The selected items, in the order of the list."""
+        rows = self.model.rows
+        return [rows[i] for i in sorted(index.row() for index in self.list.selectionModel().selectedRows()) if i < len(rows)]
+
+    def _select_rows(self, numbers: List[int]):
+        """Select exactly these rows, whatever keys are held down, and make the first one current."""
+        syncing, self._syncing = self._syncing, True
+        first, chosen, model = numbers[0], QItemSelection(), self.list.selectionModel()
+        if len(self.model.rows) > 1:
+            # Qt lets Shift start from the last row reached by mouse or arrow key and has no call to change that.
+            # So arrive by arrow key, or Shift would still reach back to a row chosen long before.
+            model.setCurrentIndex(self.model.index(first - 1 if first else 1), QItemSelectionModel.NoUpdate)
+            self.list.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Down if first else Qt.Key_Up, Qt.NoModifier))
+        for number in numbers:
+            index = self.model.index(number)
+            chosen.select(index, index)
+        model.setCurrentIndex(self.model.index(first), QItemSelectionModel.NoUpdate)
+        model.select(chosen, QItemSelectionModel.ClearAndSelect)
+        self._syncing = syncing
+
+    def _selection_changed(self, *_):
+        if self._syncing:
+            return
+        rows = self.selected_rows()
+        if len(rows) > 1:
+            self.detail.show_several(rows)
+        elif rows:
+            self.detail.show_entry(rows[0].entry_id)
+        else:
+            self.detail.clear()
 
     def select(self, entry_id: str):
         if self.filter.text() and self.model.row_of(entry_id) < 0:
@@ -1170,7 +1206,13 @@ class EntriesView(Page):
             if obj is self.filter and event.key() in (Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter):
                 self.list.setFocus()
                 if not self.list.currentIndex().isValid() and self.model.rows:
-                    self.list.setCurrentIndex(self.model.index(0))
+                    self._select_rows([0])
+                    self._selection_changed()
+                return True
+            if obj is self.list and event.key() == Qt.Key_Escape and len(self.selected_rows()) > 1:
+                current, chosen = self.list.currentIndex(), self.list.selectionModel()
+                self._select_rows([current.row() if chosen.isSelected(current) else chosen.selectedRows()[0].row()])
+                self._selection_changed()
                 return True
             if obj is self.list and event.matches(QKeySequence.Copy):
                 self.copy_primary()  # Qt would copy the title
@@ -1221,7 +1263,10 @@ class EntriesView(Page):
             self.detail.edit()
 
     def delete_selected(self):
-        if self.detail.entry_id:
+        panel = self.detail.scroll.widget()
+        if isinstance(panel, SelectionPanel):
+            panel.trash()
+        elif self.detail.entry_id:
             self.detail.delete()
 
     def copy_primary(self):

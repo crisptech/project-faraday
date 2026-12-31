@@ -365,6 +365,23 @@ class VaultService(QObject):
         m = self._manager
         self._run(lambda: m.merge_entries(kept_id, other_ids), on_done, on_error, changes=True)
 
+    # Several items, each with a single save.
+    def set_favorites(self, entry_ids, favorite: bool, on_done: Done = None, on_error: Fail = None):
+        m = self._manager
+        self._run(lambda: m.set_favorites(entry_ids, favorite), on_done, on_error, changes=True)
+
+    def change_tags(self, entry_ids, add, remove, on_done: Done = None, on_error: Fail = None):
+        m = self._manager
+        self._run(lambda: m.change_tags(entry_ids, add, remove), on_done, on_error, changes=True)
+
+    def trash_items(self, entry_ids, on_done: Done = None, on_error: Fail = None):
+        m = self._manager
+        self._run(lambda: m.trash_entries(entry_ids), on_done, on_error, changes=True)
+
+    def restore_items(self, entry_ids, on_done: Done = None, on_error: Fail = None):
+        m = self._manager
+        self._run(lambda: m.restore_entries(entry_ids), on_done, on_error, changes=True)
+
     def restore_entry(self, entry_id: str, on_done: Done = None, on_error: Fail = None):
         m = self._manager
         self._run(lambda: m.restore_entry(entry_id), on_done, on_error, changes=True)
@@ -432,6 +449,17 @@ class VaultService(QObject):
         """Let only the owner open the vault's files. ``on_done(names)`` gets whoever still can."""
         path = self.path
         self._run(lambda: restrict_vault(path), on_done, on_error)
+
+    def find_unused_documents(self, on_done: Done):
+        """``on_done({file: size})`` gets the encrypted document files nothing needs any more."""
+        m = self._manager
+        if m is not None:
+            run_async(m.unused_documents, on_done, lambda _exc: on_done({}), pool=VAULT_POOL)
+
+    def remove_unused_documents(self, agreed, on_done: Done = None, on_error: Fail = None):
+        """Wipe those of the ``agreed`` files that are still unused. ``on_done(how many)``."""
+        m = self._manager
+        self._run(lambda: m.remove_unused_documents(agreed), on_done, on_error)
 
     def check_snapshot_password(self, backup_path: str, password: bytes, on_done: Done = None, on_error: Fail = None):
         """``on_done(True)`` if ``password`` is the one this snapshot was made with."""

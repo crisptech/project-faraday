@@ -67,7 +67,7 @@ from ..models.wifi_entry import WifiEntry
 from ..models.document_entry import DocumentEntry
 from ..models.api_key_entry import ApiKeyEntry
 from ..models.emergency_contact_entry import EmergencyContactEntry
-from .attachments import AttachmentStorage, find_references, is_reference, swap_references
+from .attachments import AttachmentStorage, find_references, is_reference, references_in, swap_references
 
 
 def _safe_log(event, *, vault_path=None, reason=None, source="gui"):
@@ -550,6 +550,8 @@ class VaultManager:
 
     def _change_optional(self, entry_ids: Iterable[str], **changes) -> None:
         entry_ids = list(entry_ids)
+        if not entry_ids:
+            return
 
         def change():
             for entry_id in entry_ids:
@@ -561,21 +563,55 @@ class VaultManager:
         self._update_activity()
 
     def set_favorite(self, entry_id: str, favorite: bool) -> None:
-        self._change_optional([entry_id], favorite=bool(favorite))
+        self.set_favorites([entry_id], favorite)
+
+    def set_favorites(self, entry_ids: Iterable[str], favorite: bool) -> None:
+        """Mark or unmark several entries with a single save."""
+        self._change_optional(entry_ids, favorite=bool(favorite))
 
     def set_tags(self, entry_id: str, tags: Iterable[str]) -> None:
         self._change_optional([entry_id], tags=clean_tags(tags))
+
+    def change_tags(self, entry_ids: Iterable[str], add: Iterable[str] = (), remove: Iterable[str] = ()) -> int:
+        """Add and remove tags on several entries with a single save. Returns how many entries changed.
+
+        Capitals do not matter, and a tag an entry already has keeps its spelling.
+        """
+        add, gone = clean_tags(add), {tag.casefold() for tag in clean_tags(remove)}
+        with self._lock:
+            self._require_unlocked()
+            changed: Dict[str, BaseEntry] = {}
+            for entry_id in entry_ids:
+                existing = self._entries.get(entry_id)
+                if existing is None:
+                    raise KeyError(f"Entry not found: {entry_id}")
+                had = existing.tags or []
+                tags = [t for t in clean_tags([*had, *add]) if t.casefold() not in gone]
+                if tags != had:
+                    changed[entry_id] = existing.with_changes(tags=tags)
+            if changed:
+                self._mutate(lambda: self._entries.update(changed))
+        self._update_activity()
+        return len(changed)
 
     def clear_password_history(self, entry_id: str) -> None:
         self._change_optional([entry_id], password_history=[])
 
     def trash_entry(self, entry_id: str) -> None:
         """Move an entry to the trash. A document keeps its encrypted file until it is purged."""
-        self._change_optional([entry_id], deleted_at=_utc_now().isoformat())
+        self.trash_entries([entry_id])
+
+    def trash_entries(self, entry_ids: Iterable[str]) -> None:
+        """Move several entries to the trash with a single save. They share the time they were deleted."""
+        self._change_optional(entry_ids, deleted_at=_utc_now().isoformat())
 
     def restore_entry(self, entry_id: str) -> None:
         """Take an entry back out of the trash."""
-        self._change_optional([entry_id], deleted_at="")
+        self.restore_entries([entry_id])
+
+    def restore_entries(self, entry_ids: Iterable[str]) -> None:
+        """Take several entries back out of the trash with a single save."""
+        self._change_optional(entry_ids, deleted_at="")
 
     def merge_entries(self, kept_id: str, other_ids: Iterable[str]) -> List[str]:
         """Merge logins into ``kept_id`` and move the others to the trash, unchanged, with a single save.
@@ -924,6 +960,50 @@ class VaultManager:
         records = self._payload_extra.get(RETIRED)
         return [(r["salt"], r["files"]) for r in records if isinstance(r, dict) and isinstance(r.get("salt"), bytes)
                 and isinstance(r.get("files"), dict)] if isinstance(records, list) else []
+
+    def unused_documents(self) -> Dict[str, int]:
+        """Encrypted document files that nothing needs any more, with their sizes.
+
+        An interrupted password change leaves some behind, and so can restoring
+        an older snapshot. A file counts as needed if the vault or any snapshot
+        mentions it anywhere. If one snapshot cannot be read, because it is
+        damaged or has an earlier key, nothing is reported.
+        """
+        with self._lock:
+            self._require_unlocked()
+            directory = f"{self.vault_path}.attachments"
+            if self.read_only or not os.path.isdir(directory):
+                return {}
+            unused = {name[:-4] for name in os.listdir(directory) if name.endswith(".enc") and is_reference(name[:-4])}
+            unused -= references_in(self._serialize_entries())
+            if not unused:
+                return {}
+            for snapshot in self._snapshots().list():
+                try:
+                    with open(snapshot.path, "rb") as fh:
+                        vf = parse_vault_bytes(fh.read())
+                    if vf.salt != self._salt:
+                        return {}
+                    unused -= references_in(self.crypto.decrypt_aes_gcm(vf.nonce, vf.ciphertext, self.master_key))
+                except (OSError, ValueError, InvalidTag):
+                    return {}
+            storage, found = self.get_attachment_storage(), {}
+            for ref in sorted(unused):
+                try:
+                    found[ref] = os.path.getsize(storage.path(ref))
+                except OSError:
+                    pass  # gone in the meantime
+            return found
+
+    def remove_unused_documents(self, agreed: Iterable[str]) -> int:
+        """Wipe those of the ``agreed`` files that are still unused. Returns how many went."""
+        with self._lock:
+            self._require_unlocked()
+            if self.read_only:
+                raise VaultReadOnlyError("Vault is open read-only")
+            self._check_disk_unchanged()  # another copy of the vault may need them
+            agreed, storage = set(agreed), self.get_attachment_storage()
+            return sum(storage.delete_file(ref) for ref in self.unused_documents() if ref in agreed)
 
     def _wipe_retired_files(self) -> None:
         """Wipe document files of earlier keys once no snapshot needs them. Never raises: it can wait."""

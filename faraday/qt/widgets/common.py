@@ -287,7 +287,8 @@ class EmptyState(QWidget):
             d = label(text, "muted", wrap=True)
             d.setAlignment(Qt.AlignCenter)
             d.ensurePolished()
-            d.setFixedWidth(min(theme.font_px(320), d.fontMetrics().horizontalAdvance(text) + 12))
+            longest = max(d.fontMetrics().horizontalAdvance(line) for line in text.split("\n"))
+            d.setFixedWidth(min(theme.font_px(320), longest + 12))
             d.setMinimumHeight(d.heightForWidth(d.width()))  # a centred label is not given its wrapped height
             col.addWidget(d, 0, Qt.AlignHCenter)
         if action:

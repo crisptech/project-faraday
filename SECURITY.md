@@ -101,6 +101,7 @@ Full-disk encryption is what protects you here.
 - **One writer at a time**: a lock file (`<vault>.lock`) stops two Faraday windows, or a window and the CLI, from writing the same vault. The operating system releases it if Faraday crashes.
 - **No silent overwrites**: if the vault file changes on disk after it was opened (for example by a sync tool), Faraday refuses to save over it.
 - **Rollback**: if a save fails, the change is undone in memory as well, so what you see matches what is on disk.
+- **Limits on what a file can demand**: a vault or archive says how much memory and work its key needs. Faraday refuses anything above 2 GB or 60 passes before it starts, so a damaged or hostile file cannot use up the PC. The strongest setting uses 512 MB and 15 passes.
 - **Forward compatible**: fields and entry types written by a newer Faraday are preserved, never dropped.
 
 ### Changing the Master Password
@@ -108,7 +109,7 @@ Full-disk encryption is what protects you here.
 - Each document is first encrypted under a new key and a new name, next to the old file, and read back. The new vault is opened once with the new password. Only then is the vault file replaced, in one atomic step. An interruption at any point leaves exactly one working password, with every document readable.
 - A missing or damaged document stops the change, by name, before anything is replaced.
 - **Snapshots made earlier still open with the old password.** You choose whether to keep or remove them. If the old password may be known to someone, remove them. Old document files are kept as long as a snapshot needs them.
-- **An interrupted change can leave unused files behind**, and so can restoring an older snapshot between two changes. They are encrypted document copies in `<vault>.attachments/` that nothing refers to any more. They take up space, and Faraday does not remove them on its own.
+- **An interrupted change can leave unused files behind**, and so can restoring an older snapshot between two changes. They are encrypted document copies in `<vault>.attachments/` that nothing refers to any more. They take up space, and Faraday does not remove them on its own. The Backups page lists them and offers to wipe them, but only while every snapshot can be read with the current key and none of them mentions the files. If you replaced the vault with another copy of it, that copy may still need them.
 - If removing snapshots is interrupted, or another program holds one open, Faraday finishes the job when you next unlock the vault.
 - Locking the vault during a change stops it. The old password then still works.
 - Restoring a snapshot from before a change asks for the password that was in use then.

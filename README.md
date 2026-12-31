@@ -1,7 +1,7 @@
 # Project Faraday
 
 [![tests](https://github.com/crisptech/project-faraday/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/crisptech/project-faraday/actions/workflows/test.yml)
-![version](https://img.shields.io/badge/version-4.4.0-blue)
+![version](https://img.shields.io/badge/version-4.5.0-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
@@ -111,8 +111,8 @@ Crisp Tech is a software company focused on privacy-respecting, security-first t
 - **Advanced Password Generator**: Cryptographically secure generation with customizable character sets and exclusion rules
 - **Dual Interface**: Full-featured CLI for automation and GUI for interactive use
 - **Modern Desktop App**: PySide6 (Qt) GUI with 15 themes, a search palette (Ctrl+K) and keyboard shortcuts
-- **Live Two-Factor Codes**: Authenticator codes on logins and on separate two-factor items
-- **Import and Encrypted Export**: From browsers (Chrome, Edge, Firefox and others), Bitwarden, KeePass, KeePassXC, 1Password, LastPass, Dashlane, Proton Pass and Apple Passwords; password-protected `.faraday` archives
+- **Live Two-Factor Codes**: Authenticator codes on logins and on separate two-factor items, added from a picture of the QR code if you like
+- **Import and Encrypted Export**: From browsers (Chrome, Edge, Firefox and others), Bitwarden, KeePass, KeePassXC, 1Password, LastPass, Dashlane, Proton Pass, Apple Passwords and Google Authenticator; password-protected `.faraday` archives
 - **Recent Vaults Management**: The GUI remembers recently opened vaults
 - **System Tray Integration**: Tray icon with lock, generator and exit
 - **Automatic Locking**: Locks after a configurable idle time, when Windows locks or sleeps, and optionally on minimize
@@ -403,6 +403,9 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 - **Editing**: forms with inline validation, tags and your own custom fields. Closing with unsaved changes asks
   first. A login needs a username, a password or a two-factor secret, not all of them. Logins can hold a two-factor secret
   (base32 or an `otpauth://` link) and show the live code with a countdown.
+- **Two-factor from a QR code**: the QR button next to the two-factor secret reads a picture you paste or open. On Windows,
+  press Win+Shift+S, draw a box around the code, then press Ctrl+V in the field. The live code shows before you save.
+  Everything is read on this PC. Delete saved screenshots afterwards: see [SECURITY.md](SECURITY.md#pictures-of-qr-codes).
 - **Trash**: deleted items stay for 30 days (configurable) and can be restored, together if they were deleted
   together. **Password history** on a login
   shows its last 10 passwords.
@@ -444,6 +447,10 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
   files. After importing a plain-text export Faraday offers to securely delete it, unless something is only in
   that file. Any other `.csv` works too if its first line names a password column. Export writes one password-protected `.faraday`
   archive with every item and document; there is no plain-text export.
+- **Google Authenticator**: in the app, choose Transfer accounts, then Export, and take a picture (PNG or JPEG, not
+  HEIC) of each QR code it shows. Choose all the pictures at once in Import and export. Each code becomes a two-factor item,
+  or goes into the login with the same site and username if you tick that. Codes that are already in the vault, also inside
+  a login, are skipped. Codes that count instead of using the time are named but not imported.
 - **Clipboard**: copied secrets are cleared after a delay (only if they are still on the clipboard) and are
   kept out of Windows clipboard history and cloud clipboard.
 
@@ -650,11 +657,11 @@ faraday/
 |-- generator/           # Password and passphrase generator (+ EFF wordlist)
 |-- models/              # Entry models and schema.py (field specs for every type)
 |-- vault/               # Core: manager, crypto, atomic writes, file lock, backups
-|-- transfer/            # Importers (browsers, other password managers) and encrypted .faraday archives
+|-- transfer/            # Importers (browsers, password managers, authenticator QR codes) and encrypted .faraday archives
 |-- qt/                  # PySide6 desktop app
 |   |-- app.py, main_window.py, context.py, theme.py, icons.py
 |   |-- design/          # tokens, motion and painted components
-|   |-- services/        # VaultService, clipboard, idle lock, PIN guard, hotkey, auto-type, workers
+|   |-- services/        # VaultService, clipboard, QR codes, idle lock, PIN guard, hotkey, auto-type, workers
 |   |-- views/           # unlock, shell, items, quick access, palette and the tool pages
 |   `-- widgets/         # shared widgets and dialogs
 packaging/               # PyInstaller spec, Inno Setup script, icon and build script

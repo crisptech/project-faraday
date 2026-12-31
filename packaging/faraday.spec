@@ -4,6 +4,8 @@
 import os
 import re
 
+from PyInstaller.utils.hooks import copy_metadata
+
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 PKG = os.path.join(ROOT, "faraday")
 
@@ -49,7 +51,8 @@ def program(script, name, description, console, **kwargs):
 # Both programs share one folder; files they have in common are stored once.
 coll = COLLECT(
     *program("launch_faraday.py", "Faraday", "Faraday offline vault", console=False,
-             datas=datas, hiddenimports=["PySide6.QtSvg", "PySide6.QtNetwork"], excludes=excludes),
+             datas=datas + copy_metadata("zxing-cpp"), hiddenimports=["PySide6.QtSvg", "PySide6.QtNetwork"],
+             excludes=excludes),
     *program("launch_cli.py", "faraday-cli", "Faraday command line", console=True,
-             datas=[], hiddenimports=[], excludes=excludes + ["PySide6"]),
+             datas=[], hiddenimports=[], excludes=excludes + ["PySide6", "zxingcpp"]),
     name="Faraday", upx=False)

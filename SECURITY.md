@@ -200,6 +200,16 @@ Items in the trash and earlier passwords stay in the vault, encrypted like every
 - Exports from other password managers are plain text. After importing one, Faraday offers to securely delete the file, unless it still holds something that could not be imported. On an SSD or USB stick, traces can remain.
 - Faraday never writes secrets to an unencrypted file. Its only full export is a `.faraday` archive protected by a password you choose (Argon2id and AES-256-GCM, the same as the vault).
 
+### Pictures of QR Codes
+
+A picture of a two-factor QR code holds the secret itself: whoever has the picture can make your codes.
+
+- **Faraday reads it on this PC**, with the zxing-cpp library and without the network. The picture is not stored in the vault.
+- **What it cleans up**: a pasted picture is taken off the clipboard once its code is read, unless something else is there by then. After importing picture files, Faraday offers to securely delete them.
+- **What it cannot clean up**: Windows clipboard history (Win+V) and cloud clipboard keep a copy if they are on. The Windows 11 Snipping Tool also saves screenshots in Pictures, Screenshots by itself. Phones and cloud photo apps keep and sync theirs. Delete those copies yourself, also from the recycle bin.
+- **Pictures are not trusted**: Faraday opens only PNG, JPEG, BMP, WebP and GIF, at most 20 MB and 50 megapixels, and checks this before decoding. Messages and the diagnostic log never repeat what a code says.
+- One code on this PC and in the vault next to the password is convenient, but whoever opens the vault then has both.
+
 ### Backup Reminder
 
 To know when to remind you, Faraday keeps the path of each vault you back up and the time of its last full backup in `full_backups.json` in the settings folder. It does not record where the copy went, and it cannot know about copies you made without Faraday.

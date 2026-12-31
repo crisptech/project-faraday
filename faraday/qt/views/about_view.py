@@ -29,6 +29,7 @@ CREDITS = (
     ("cryptography", "Apache 2.0 or BSD"),
     ("cbor2", "MIT License"),
     ("PyWinRT (Windows Hello)", "MIT License"),
+    ("zxing-cpp (QR codes)", "Apache License 2.0"),
 )
 
 

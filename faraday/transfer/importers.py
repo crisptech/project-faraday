@@ -9,6 +9,7 @@ Supported:
   LastPass, Dashlane and Proton Pass: ``.csv`` exports
 * Any other ``.csv`` file whose first line names a password column
 * Faraday: ``.faraday`` encrypted archives and other ``.vault`` files (need their password)
+* Two-factor QR codes, also from Google Authenticator's export: ``from_qr``, once their pictures are read
 
 Nothing is dropped without saying so. A value Faraday has no field for goes
 into the item's notes, and what cannot be imported at all is listed in
@@ -30,10 +31,14 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from ..models.card_entry import CardEntry
+from ..health import site_names
 from ..models.credential_entry import PASSWORD_HISTORY_LIMIT, CredentialEntry
 from ..models.entry import BaseEntry, clean_tags, is_iso_time
 from ..models.identity_entry import IdentityEntry
 from ..models.secure_note_entry import SecureNoteEntry
+from ..models.two_factor_entry import TwoFactorEntry
+from ..totp import fingerprint
+from . import authenticator
 
 FORMATS = {
     "bitwarden_json": "Bitwarden (.json)",
@@ -49,11 +54,15 @@ FORMATS = {
     "proton_csv": "Proton Pass (.csv)",
     "other_csv": "Other CSV file",
     "faraday": "Faraday archive or vault",
+    "authenticator": "Google Authenticator export",
+    "qr": "Two-factor QR code",
 }
 PROGRAMS = ("Bitwarden, KeePass, KeePassXC, Chrome, Edge, Firefox, Apple Passwords, 1Password, LastPass, Dashlane "
             "or Proton Pass")
-FILE_FILTER = ("Supported exports (*.json *.csv *.xml *.faraday *.vault);;"
-               "Browsers and password managers (*.csv *.json *.xml);;Faraday (*.faraday *.vault);;All files (*)")
+PICTURES = "*.png *.jpg *.jpeg *.bmp *.webp *.gif *.heic *.heif"  # the last two only to say what to do with them
+FILE_FILTER = (f"Supported exports (*.json *.csv *.xml *.faraday *.vault {PICTURES});;"
+               "Browsers and password managers (*.csv *.json *.xml);;Faraday (*.faraday *.vault);;"
+               f"Pictures of QR codes ({PICTURES});;All files (*)")
 
 
 class NeedsPassword(Exception):
@@ -68,6 +77,8 @@ class ImportResult:
     skipped: List[str] = field(default_factory=list)
     duplicates: List[BaseEntry] = field(default_factory=list)
     stays: List[str] = field(default_factory=list)  # parts of imported items that are only in the export
+    warning: str = ""                               # shown before anything is imported
+    matches: Dict[str, str] = field(default_factory=dict)  # two-factor item id: id of the login it belongs to
 
     def counts(self) -> Dict[str, int]:
         out: Dict[str, int] = {}
@@ -441,8 +452,47 @@ def load(path: str, password: Optional[bytes] = None) -> ImportResult:
     elif fmt == "keepass_xml":
         _keepass_xml(text, result)
     else:
-        _read_csv(text, fmt, result)
+        try:
+            _read_csv(text, fmt, result)
+        except csv.Error:
+            raise ValueError("This file is not an export Faraday can read. It reads pictures of two-factor QR codes, "
+                             f"and exports from {PROGRAMS}.") from None
     return result
+
+
+def from_qr(texts: Iterable[str], existing: List[BaseEntry]) -> ImportResult:
+    """Two-factor items from what QR codes say. Codes already in ``existing``, also in a login, become duplicates."""
+    found = authenticator.read(texts)
+    if not (found.codes or found.skipped):
+        raise ValueError("The QR code is not a two-factor code.")
+    result = ImportResult("authenticator" if found.exported else "qr", skipped=found.skipped)
+    if found.parts_missing:
+        have = found.parts_wanted - found.parts_missing
+        result.warning = (f"This is {have} of {found.parts_wanted} QR codes of the export. Cancel and choose the "
+                          "pictures of all of them together, or import the others later.")
+    seen = {fingerprint(secret) for secret in (getattr(e, "totp_secret", "") for e in existing) if secret} - {None}
+    for code in found.codes:
+        entry = TwoFactorEntry(service_name=code.name, backup_codes=[], totp_secret=code.link,
+                               site_note=code.account if code.account != code.name else "")
+        key = fingerprint(code.link)
+        (result.duplicates if key in seen else result.entries).append(entry)
+        seen.add(key)
+    result.matches = _match(result.entries, existing)
+    return result
+
+
+def _match(codes: List[TwoFactorEntry], existing: List[BaseEntry]) -> Dict[str, str]:
+    """The login each code belongs to, where site and username are the same and no other login or code fits."""
+    logins = [(site_names(e), (e.username or "").strip().casefold(), e) for e in existing
+              if isinstance(e, CredentialEntry)]
+    out: Dict[str, str] = {}
+    for code in codes:
+        site, account = code.service_name.casefold(), (code.site_note or "").casefold()
+        fits = [login for names, user, login in logins if account and account == user and site in names]
+        if len(fits) == 1 and not fits[0].totp_secret:
+            out[code.entry_id] = fits[0].entry_id
+    taken = list(out.values())
+    return {code_id: login_id for code_id, login_id in out.items() if taken.count(login_id) == 1}
 
 
 def _fingerprint(entry: BaseEntry) -> tuple:

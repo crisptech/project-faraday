@@ -34,6 +34,7 @@ from ..widgets.common import (
     set_button_icon, set_icon_name,
 )
 from ..widgets.dialogs import FaradayDialog, confirm, message
+from ..widgets.live_code import LiveCode
 from ..widgets.tags import tag_edit
 from .bulk import SelectionPanel
 from .new_item import new_item_menu
@@ -347,33 +348,6 @@ class FieldRow(ValueRow):
             shown=f.display(text) if f.display else "", note=note, extra=extra)
 
 
-class CountdownRing(QWidget):
-    """Seconds left in the current code period, drawn as a shrinking ring."""
-
-    def __init__(self, period: int, parent=None):
-        super().__init__(parent)
-        self.period, self.left = period, period
-        self.setFixedSize(22, 22)
-
-    def set_left(self, left: int):
-        self.left = left
-        self.setAccessibleName(f"{left} seconds left")
-        self.update()
-
-    def paintEvent(self, event):
-        p = theme.current()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(2.5, 2.5, -2.5, -2.5)
-        painter.setPen(QPen(QColor(p.border), 2.5))
-        painter.drawEllipse(rect)
-        pen = QPen(QColor(p.danger if self.left <= 5 else p.accent), 2.5)
-        pen.setCapStyle(Qt.RoundCap)
-        painter.setPen(pen)
-        painter.drawArc(rect, 90 * 16, int(360 * 16 * self.left / self.period))
-        painter.end()
-
-
 class TotpCard(QWidget):
     """The live two-factor code with a countdown, refreshed every second while visible."""
 
@@ -393,34 +367,13 @@ class TotpCard(QWidget):
             self.params = None
             self.pair.addWidget(label(f"No live code: {exc}.", "warning", wrap=True), 1)
             return
-        live = QHBoxLayout()
-        live.setSpacing(4)
-        self.pair.addLayout(live, 1)
-        self.code = label("", "code", selectable=True)
-        live.addWidget(self.code)
-        live.addSpacing(10)
-        self.ring = CountdownRing(self.params.period)
-        live.addWidget(self.ring)
-        self.seconds = label("", "small")
-        live.addSpacing(4)
-        live.addWidget(self.seconds)
-        live.addStretch(1)
+        self.live = LiveCode(self.params)
+        self.code, self.tick = self.live.code, self.live.tick
+        self.pair.addWidget(self.live, 1)
         row.addWidget(icon_button("copy", "Copy 2FA code", self.copy, size=16))
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.tick)
-        self.timer.start(1000)
-        self.tick()
 
     def set_narrow(self, narrow: bool):
         set_narrow(self.pair, self.caption, narrow)
-
-    def tick(self):
-        value = totp.code(self.params)
-        half = len(value) // 2
-        self.code.setText(f"{value[:half]} {value[half:]}")
-        left = totp.seconds_left(self.params)
-        self.ring.set_left(left)
-        self.seconds.setText(f"{left} s")
 
     def copy(self):
         actions.copy_code(self.view.ctx, self, self.entry_id)
@@ -822,7 +775,12 @@ class EntryEditor(FaradayDialog):
             widget.setAccessibleName(f.label + (", required" if spec.must_have(f) else ""))
             (widget.currentTextChanged if isinstance(widget, QComboBox) else widget.textChanged).connect(self._edited)
             self.inputs[f.key] = widget
+            if f.key == "totp_secret":
+                from .qr_input import QrInput  # brings the importers along, which the start can do without
+                self.qr = QrInput(self, f.key, widget)
             fcol.addWidget(widget)
+            if f.key == "totp_secret":
+                fcol.addWidget(self.qr.live)
             msg = label("", "error", wrap=True)
             msg.hide()
             self.messages[f.key] = msg
@@ -913,6 +871,18 @@ class EntryEditor(FaradayDialog):
             return w.currentText()
         return w.text()
 
+    def fill_empty(self, values: dict):
+        """Set these fields, but only the ones nothing was typed into."""
+        for key, value in values.items():
+            if value and not self._read(self.inputs[key]).strip():
+                self.inputs[key].setText(value)
+
+    def say(self, key: str, text: str, role: str):
+        """Show a message under a field and bring it into view."""
+        self._set_state(key, text, role)
+        if text:
+            self._reveal(key, focus=False)
+
     def _set_state(self, key: str, text: str, role: str):
         msg = self.messages[key]
         msg.setText(text)
@@ -921,6 +891,7 @@ class EntryEditor(FaradayDialog):
         msg.setVisible(bool(text))
         target = self.inputs[key].edit if isinstance(self.inputs[key], SecretLineEdit) else self.inputs[key]
         target.setProperty("invalid", "true" if role == "error" and text else "false")
+        target.setAccessibleDescription(text)  # so a screen reader in the field reads it
         theme.repolish(target)
 
     def _save(self):

@@ -385,7 +385,8 @@ TYPES: Tuple[TypeSpec, ...] = (
             NOTE,
         ),
         title=lambda e: e.service_name,
-        subtitle=lambda e: f"{len(e.backup_codes or [])} backup codes",
+        subtitle=lambda e: (f"{len(e.backup_codes)} backup codes" if e.backup_codes else
+                            (e.site_note or "").strip().split("\n")[0] or "0 backup codes"),
         primary_secret="totp_secret",
         description="Authenticator secrets and recovery codes.",
     ),

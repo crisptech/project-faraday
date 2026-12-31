@@ -13,7 +13,7 @@ if os.path.exists("README.md"):
 
 setup(
     name="project-faraday",
-    version="4.4.0",
+    version="4.5.0",
     author="Crisp Tech",
     description="An offline password vault for Windows, Linux and macOS, with a desktop app and a command line",
     long_description=long_description if long_description else "An offline-first password vault",
@@ -46,6 +46,7 @@ setup(
         "cryptography>=49,<52",
         "cbor2>=5.9,<7",
         "PySide6>=6.8,<7",
+        "zxing-cpp>=3.1,<3.2",
         'winrt-Windows.Security.Credentials>=4!10.0.28000,<4!11; sys_platform == "win32" and python_version >= "3.11"',
     ],
     entry_points={

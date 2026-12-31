@@ -210,6 +210,7 @@ class SecretLineEdit(QWidget):
         if generator:
             row.addWidget(icon_button("dices", "Generate a strong password", self.generate))
         col.addLayout(row)
+        self.row = row
         self.meter = StrengthMeter() if meter else None
         if self.meter:
             col.addWidget(self.meter)
@@ -226,6 +227,10 @@ class SecretLineEdit(QWidget):
         super().setAccessibleName(name)
         self.edit.setAccessibleName(name)
         self.reveal.setAccessibleName(f"Show {name.lower()}")
+
+    def add_button(self, b: QWidget):
+        """One more button at the end of the field."""
+        self.row.addWidget(b)
 
     def _toggle(self, checked: bool):
         self.edit.setEchoMode(QLineEdit.Normal if checked else QLineEdit.Password)

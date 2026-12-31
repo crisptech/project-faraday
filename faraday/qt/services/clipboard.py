@@ -11,7 +11,7 @@ import struct
 import sys
 
 from PySide6.QtCore import QMimeData, QObject, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QImage
 
 _WIN_FORMATS = {
     "ExcludeClipboardContentFromMonitorProcessing": b"\x00",
@@ -57,6 +57,23 @@ class ClipboardService(QObject):
             else:
                 self._timer.stop()
         self.copied.emit(label, seconds)
+
+    @staticmethod
+    def has_picture() -> bool:
+        mime = QGuiApplication.clipboard().mimeData()
+        return mime is not None and mime.hasImage() and not mime.hasText()
+
+    @staticmethod
+    def picture() -> QImage:
+        """The picture on the clipboard, or an empty one."""
+        return QGuiApplication.clipboard().image()
+
+    @staticmethod
+    def clear_picture(image: QImage) -> None:
+        """Take a picture that held a secret off the clipboard, unless something else is there by now."""
+        clipboard = QGuiApplication.clipboard()
+        if not image.isNull() and clipboard.image() == image:
+            clipboard.clear()
 
     def clear_if_ours(self) -> None:
         self._timer.stop()

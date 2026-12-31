@@ -411,9 +411,9 @@ class VaultService(QObject):
         backup_reminder.record(m.vault_path, started)
         return result
 
-    def import_entries(self, entries, attachments, on_done: Done = None, on_error: Fail = None):
+    def import_entries(self, entries, attachments, on_done: Done = None, on_error: Fail = None, codes=None):
         m = self._manager
-        self._run(lambda: m.import_entries(entries, attachments), on_done, on_error, changes=True)
+        self._run(lambda: m.import_entries(entries, attachments, codes), on_done, on_error, changes=True)
 
     def export_archive(self, path: str, password: bytes, on_done: Done = None, on_error: Fail = None):
         """Write every entry and document into a password-protected ``.faraday`` archive."""

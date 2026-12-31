@@ -165,6 +165,29 @@ def test_a_failed_save_changes_nothing(vault, monkeypatch, reopen):
     monkeypatch.undo()
 
 
+def test_an_import_can_put_codes_into_logins_with_one_save(vault, monkeypatch, reopen):
+    vault.import_entries([login("t1", "cy", site_note="Git", tags=["x"]), login("full", "di", totp_secret=SEED)])
+    before, old, snapshots = stored(vault), vault.get_entry("t1").to_dict(), len(vault.backups.list())
+    assert vault.import_entries([login("new", "ed")], codes={"t1": OTHER_SEED}) == 2
+    after, new = stored(vault), vault.get_entry("t1").to_dict()
+    assert len(vault.backups.list()) == snapshots + 1 and vault.get_entry("t1").tags == ["x"]
+    assert new.pop("totp_secret") == OTHER_SEED and new.pop("modified") > old.pop("modified") and new == old
+    assert {k: v for k, v in after.items() if k not in ("new", "t1")} == {k: v for k, v in before.items() if k != "t1"}
+
+    before = stored(vault)
+    for codes in ({"full": OTHER_SEED}, {"gone": SEED}, {"t1": SEED}):  # has one already, or is not there
+        with pytest.raises(ValueError):
+            vault.import_entries([login("late", "fi")], codes=codes)
+    with monkeypatch.context() as patches:
+        fail_saves(patches)
+        with pytest.raises(OSError):
+            vault.import_entries([login("late", "fi")], codes={"a": SEED})
+    assert stored(vault) == before
+    path = vault.vault_path
+    vault.lock_vault()
+    assert reopen(path).get_entry("t1").totp_secret == OTHER_SEED
+
+
 def test_a_conflict_changes_nothing(vault):
     vault.import_entries([login("t1", "cy", totp_secret=SEED), login("t2", "cy", totp_secret=OTHER_SEED)])
     before, snapshots = stored(vault), len(vault.backups.list())

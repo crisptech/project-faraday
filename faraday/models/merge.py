@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 from urllib.parse import urlparse
 
-from ..totp import parse
+from ..totp import fingerprint
 from .credential_entry import CredentialEntry
 from .entry import BaseEntry, _utc_now, clean_tags
 
@@ -87,13 +87,7 @@ def _naive(when: Optional[datetime]) -> datetime:
 
 def same_totp(a: str, b: str) -> bool:
     """Whether two two-factor secrets make the same codes, however they are written."""
-    if a.strip() == b.strip():
-        return True
-    try:
-        one, two = parse(a), parse(b)
-    except ValueError:
-        return False
-    return (one.secret, one.digits, one.period, one.algorithm) == (two.secret, two.digits, two.period, two.algorithm)
+    return a.strip() == b.strip() or (fingerprint(a) is not None and fingerprint(a) == fingerprint(b))
 
 
 def _says(notes: str, text: str) -> bool:

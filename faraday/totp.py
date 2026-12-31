@@ -77,6 +77,23 @@ def is_valid(value: str) -> bool:
         return False
 
 
+def fingerprint(value: str) -> Optional[tuple]:
+    """The same for two secrets that make the same codes, however they are written. None if unusable."""
+    try:
+        params = parse(value)
+    except ValueError:
+        return None
+    return params.secret, params.digits, params.period, params.algorithm
+
+
+def account_of(value: str) -> str:
+    """The account an ``otpauth://`` link names, for comparing. Empty for a bare secret."""
+    try:
+        return parse(value).account.strip().casefold()
+    except ValueError:
+        return ""
+
+
 def validation_error(value: str) -> Optional[str]:
     try:
         parse(value)

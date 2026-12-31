@@ -716,8 +716,12 @@ class VaultManager:
 
     # ------------------------------------------------------------------ import / export
 
-    def import_entries(self, entries: List[BaseEntry], attachments: Optional[Dict[str, bytes]] = None) -> int:
-        """Add many entries with a single save. Returns how many were added.
+    def import_entries(self, entries: List[BaseEntry], attachments: Optional[Dict[str, bytes]] = None,
+                       codes: Optional[Dict[str, str]] = None) -> int:
+        """Add many entries with a single save. Returns how many were added, ``codes`` included.
+
+        ``codes`` puts two-factor secrets into logins that have none, by entry id.
+        If one of those logins is gone or has a secret by now, nothing is added.
 
         Entries whose id already exists get a fresh id. Document entries take
         their file from ``attachments`` (keyed by the entry's original
@@ -755,6 +759,14 @@ class VaultManager:
                     prepared.append(entry)
 
                 def change():
+                    for entry_id, secret in (codes or {}).items():
+                        existing = self._entries.get(entry_id)
+                        if not isinstance(existing, CredentialEntry) or existing.is_trashed or existing.totp_secret:
+                            raise ValueError("One of the logins has changed. Start the import again.")
+                        login = copy.copy(existing)
+                        login.totp_secret = secret
+                        login.update_modified()
+                        self._entries[entry_id] = login
                     for entry in prepared:
                         self._entries[entry.entry_id] = entry
                 self._mutate(change)
@@ -766,7 +778,7 @@ class VaultManager:
                         pass
                 raise
         self._update_activity()
-        return len(prepared)
+        return len(prepared) + len(codes or {})
 
     def export_records(self) -> tuple:
         """All entries as stored dictionaries plus every document's verified file bytes."""

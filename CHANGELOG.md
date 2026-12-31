@@ -2,6 +2,18 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Version 4.5.0 - December 31, 2026
+
+Two-factor codes from a picture of the QR code. Vaults keep the same format (version 1), and 4.4.0 opens them too.
+
+- **QR codes**: the QR button next to a two-factor secret reads a picture you paste or open. On Windows, press Win+Shift+S, draw a box around the code, then press Ctrl+V in the field. An empty name and username are filled in, and the live code shows before you save, because sites ask for it right away. Before, you had to find and type the secret.
+- **Google Authenticator**: Import and export reads the QR codes of its export, several pictures at once, and says so if one is missing. The preview names every code. Codes that are already in the vault, also inside a login, are skipped. If a login has the same site and username, you can choose to put the code into it. Otherwise your logins stay as they are. It was checked with published example exports, not yet with every version of the app.
+- All of it happens on this PC, without the network. A pasted picture is taken off the clipboard afterwards, and Faraday offers to securely delete imported picture files. SECURITY.md lists the copies it cannot reach, such as saved screenshots.
+- A two-factor item without backup codes shows its note in the list, for example the account, where it said "0 backup codes".
+- Vault health now tells accounts at the same site apart: a separate two-factor item for one of them no longer hides that the other has none.
+- Choosing a file that is no export now gives a clear message.
+- One new library, zxing-cpp, reads the QR codes.
+
 ## Version 4.4.0 - December 31, 2026
 
 Select several items at once. Vaults keep the same format (version 1), and 4.3.0 opens them too.

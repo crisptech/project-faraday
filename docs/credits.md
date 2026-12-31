@@ -12,6 +12,8 @@ SIL Open Font License 1.1. They live in `faraday/qt/resources/fonts/` with the l
 
 Windows Hello is reached through **PyWinRT** (`winrt-Windows.Security.Credentials`), MIT License.
 
+QR codes are read by **zxing-cpp** (https://github.com/zxing-cpp/zxing-cpp), Apache License 2.0.
+
 The app icon, a wire mesh around a solid core, is drawn in code (`faraday/qt/icons.py`, `brand_pixmap`).
 
 ## Passphrase wordlist

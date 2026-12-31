@@ -20,6 +20,7 @@ from .generator.password import WEAK_BITS, estimate_entropy
 from .models.entry import BaseEntry
 from .models.merge import duplicate_groups
 from .models.schema import entry_title
+from .totp import account_of
 
 OLD_DAYS = 365          # a password unchanged for longer than this counts as old
 EXPIRY_WARN_DAYS = 60   # cards expiring within this many days are flagged
@@ -78,7 +79,7 @@ def _password_age_days(entry: BaseEntry, now: datetime) -> Optional[int]:
     return (now - since).days if since else None
 
 
-def _names(entry: BaseEntry) -> Set[str]:
+def site_names(entry: BaseEntry) -> Set[str]:
     """Names a separate two-factor item for this login might go by."""
     names = {(entry.site_note or "").strip().casefold()}
     for value in (entry.url, entry.site_note):
@@ -93,6 +94,31 @@ def _names(entry: BaseEntry) -> Set[str]:
         if len(labels) >= 2:
             names |= {host.casefold(), labels[-2].casefold()}
     return names - {""}
+
+
+def _without_code(entries: List[BaseEntry]) -> List[BaseEntry]:
+    """Logins with no code of their own, nor in a separate two-factor item for the same site.
+
+    An item that names the account of another login there belongs to that one. An account no login
+    has may just be written differently, so it counts for every login of the site.
+    """
+    accounts: Dict[str, Set[str]] = {}
+    for item in entries:
+        if item.get_entry_type() == "two_factor":
+            accounts.setdefault((item.service_name or "").strip().casefold(), set()).add(account_of(item.totp_secret))
+    logins = [e for e in entries if e.get_entry_type() == "credential"]
+    users: Dict[str, Set[str]] = {}
+    for login in logins:
+        for name in site_names(login) & accounts.keys():
+            users.setdefault(name, set()).add((login.username or "").strip().casefold())
+    out = []
+    for login in logins:
+        user = (login.username or "").strip().casefold()
+        if not login.totp_secret and not any(
+                account in ("", user) or account not in users[name]
+                for name in site_names(login) & accounts.keys() for account in accounts[name]):
+            out.append(login)
+    return out
 
 
 def _month_after(month: int, year: int) -> datetime:
@@ -151,10 +177,8 @@ def check(entries: Iterable[BaseEntry], now: Optional[datetime] = None, breach=N
         elif (first_invalid - now).days <= EXPIRY_WARN_DAYS:
             add("expiring", card, f"Expires at the end of {int(card.expiration_month):02d}/{card.expiration_year}")
 
-    covered = {(e.service_name or "").strip().casefold() for e in entries if e.get_entry_type() == "two_factor"}
-    for login in entries:
-        if login.get_entry_type() == "credential" and not login.totp_secret and not _names(login) & covered:
-            add("no_2fa", login, "No two-factor code saved")
+    for login in _without_code(entries):
+        add("no_2fa", login, "No two-factor code saved")
 
     for group in duplicate_groups(entries):
         report.duplicates.append([e.entry_id for e in group])

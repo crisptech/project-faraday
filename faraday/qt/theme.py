@@ -217,6 +217,7 @@ QPushButton[variant="ghost"]:focus, QToolButton[variant="ghost"]:focus { border:
 QPushButton[variant="link"] { background: transparent; border: 1px solid transparent; color: $accent_text; padding: 0 2px; min-height: 26px; text-align: left; }
 QPushButton[variant="link"]:hover { text-decoration: underline; }
 QPushButton[variant="link"]:focus { border: 1px solid $accent; }
+QPushButton[variant="choice"] { text-align: left; padding: 7px 12px; }
 QPushButton[variant="quick"] { background: transparent; border: 1px solid transparent; color: $accent_text; padding: 0 5px; min-height: 26px; font-size: ${fs_small}px; }
 QPushButton[variant="quick"]:hover { background: $accent_soft; }
 QPushButton[variant="quick"]:focus { border: 1px solid $accent; }

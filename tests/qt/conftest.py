@@ -1,4 +1,5 @@
 import os
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -7,6 +8,13 @@ import pytest  # noqa: E402
 from tests.conftest import FAST_KDF  # noqa: E402
 
 PASSWORD = "correct horse battery staple"
+
+
+@pytest.fixture(autouse=True)
+def one_code_period(monkeypatch):
+    """Stops the clock for two-factor codes, so none changes between a test's action and its check."""
+    from faraday import totp
+    monkeypatch.setattr(totp, "time", SimpleNamespace(time=lambda: 1_700_000_005.0))
 
 
 @pytest.fixture

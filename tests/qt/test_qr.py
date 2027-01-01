@@ -5,7 +5,6 @@ import os
 import socket
 import subprocess
 import sys
-import time
 
 import pytest
 from PySide6.QtCore import Qt
@@ -256,8 +255,8 @@ def test_the_live_code_shows_before_saving(gui, qtbot, clip):
     assert editor.focusWidget() is editor.inputs["totp_secret"].edit
     _wait(qtbot, editor)
     assert editor.focusWidget() is editor.inputs["totp_secret"].edit
-    assert not editor.qr.live.isHidden() and editor.qr.shown.code.text().replace(" ", "") in {
-        totp.code(totp.parse(LINK), time.time() + d) for d in (-1, 0, 1)}
+    assert not editor.qr.live.isHidden() and \
+        editor.qr.shown.code.text().replace(" ", "") == totp.code(totp.parse(LINK))
     editor.qr.copy()
     assert QGuiApplication.clipboard().text().isdigit()  # the test platform has its own clipboard
     editor.inputs["totp_secret"].setText("abc")

@@ -204,8 +204,16 @@ def _detect(path: str, head: str) -> str:
         return "bitwarden_json"
     if ext == ".xml" or head.lstrip().startswith("<"):
         return "keepass_xml"
-    first = next(csv.reader(io.StringIO(head)), [])
+    try:
+        first = next(csv.reader(io.StringIO(head)), [])
+    except csv.Error:  # Python 3.10 refuses some files already here
+        raise _not_an_export() from None
     return _detect_csv(_header(first))
+
+
+def _not_an_export() -> ValueError:
+    return ValueError("This file is not an export Faraday can read. It reads pictures of two-factor QR codes, "
+                      f"and exports from {PROGRAMS}.")
 
 
 # ---------------------------------------------------------------- Bitwarden
@@ -455,8 +463,7 @@ def load(path: str, password: Optional[bytes] = None) -> ImportResult:
         try:
             _read_csv(text, fmt, result)
         except csv.Error:
-            raise ValueError("This file is not an export Faraday can read. It reads pictures of two-factor QR codes, "
-                             f"and exports from {PROGRAMS}.") from None
+            raise _not_an_export() from None
     return result
 
 

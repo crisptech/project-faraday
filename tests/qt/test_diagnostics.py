@@ -1,5 +1,7 @@
 """The diagnostic log says what the app did, never what is in the vault."""
 
+import os
+import subprocess
 import sys
 
 import pytest
@@ -7,6 +9,7 @@ import pytest
 from faraday.models.schema import REGISTRY
 from faraday.qt.services import diagnostics
 from faraday.qt.views.entries_view import EntryEditor
+from tests.conftest import REPO
 
 pytestmark = pytest.mark.qt
 PRIVATE = ("Hidden Bank", "someone@example.com", "s3cret-Value!", "gui.vault", "correct horse")
@@ -74,3 +77,32 @@ def test_a_folder_that_cannot_be_written_does_not_stop_the_app(isolated, monkeyp
     monkeypatch.setattr(diagnostics, "log_path", lambda: isolated / "missing" / "faraday.log")
     diagnostics.start()
     diagnostics.event("restored")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows errors")
+def test_a_handled_windows_error_leaves_the_other_threads_alone(tmp_path):
+    """Windows Hello raises and handles such an error each time Settings opens. Reading the busy main thread then crashed Faraday."""
+    script = tmp_path / "handled.py"
+    script.write_text('''
+import ctypes, sys, threading
+sys.frozen = True  # the crash report is only on in the installed app
+from faraday.qt.services import diagnostics
+diagnostics.start()
+raise_error = ctypes.WinDLL("kernel32").RaiseException
+raise_error.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+def work():
+    try:
+        raise_error(0x80090016, 0, 0, None)
+    except OSError:
+        print("handled")
+def waiting_main_thread(thread):
+    thread.start()
+    thread.join()
+waiting_main_thread(threading.Thread(target=work))
+diagnostics.event("ended")
+''', "utf-8")
+    env = {**os.environ, "PYTHONPATH": str(REPO)}
+    done = subprocess.run([sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and "handled" in done.stdout, done.stderr
+    text = diagnostics.log_path().read_text("ascii")
+    assert "ended" in text and "waiting_main_thread" not in text

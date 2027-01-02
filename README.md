@@ -1,7 +1,7 @@
 # Project Faraday
 
 [![tests](https://github.com/crisptech/project-faraday/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/crisptech/project-faraday/actions/workflows/test.yml)
-![version](https://img.shields.io/badge/version-4.6.0-blue)
+![version](https://img.shields.io/badge/version-4.6.1-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)

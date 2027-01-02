@@ -40,7 +40,9 @@ def start() -> None:
         _file = None
         return
     if getattr(sys, "frozen", False):  # from source, its report would name folders on this PC
-        faulthandler.enable(_file)
+        # Only the thread with the error: Windows also reports errors it handles itself, as Windows Hello does each
+        # time Settings opens, and reading the other threads while they run can crash the app.
+        faulthandler.enable(_file, all_threads=False)
     previous = sys.excepthook
 
     def hook(kind, error, trace):

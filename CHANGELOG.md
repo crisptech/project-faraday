@@ -2,6 +2,12 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Version 4.6.1 - January 2, 2027
+
+One fix. Vaults keep the same format (version 1), and 4.6.0 opens them too.
+
+- Opening Settings could, rarely, close Faraday without a message. Faraday's own crash report caused it, when Windows reported a harmless error while checking for Windows Hello. It now looks only at the part of the program that had the error.
+
 ## Version 4.6.0 - January 1, 2027
 
 Faraday finds a two-factor QR code on the screen by itself. Vaults keep the same format (version 1), and 4.5.0 opens them too.

@@ -1,7 +1,7 @@
 # Project Faraday
 
 [![tests](https://github.com/crisptech/project-faraday/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/crisptech/project-faraday/actions/workflows/test.yml)
-![version](https://img.shields.io/badge/version-4.5.0-blue)
+![version](https://img.shields.io/badge/version-4.6.0-blue)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
@@ -111,7 +111,7 @@ Crisp Tech is a software company focused on privacy-respecting, security-first t
 - **Advanced Password Generator**: Cryptographically secure generation with customizable character sets and exclusion rules
 - **Dual Interface**: Full-featured CLI for automation and GUI for interactive use
 - **Modern Desktop App**: PySide6 (Qt) GUI with 15 themes, a search palette (Ctrl+K) and keyboard shortcuts
-- **Live Two-Factor Codes**: Authenticator codes on logins and on separate two-factor items, added from a picture of the QR code if you like
+- **Live Two-Factor Codes**: Authenticator codes on logins and on separate two-factor items, added from the QR code on your screen or a picture of it if you like
 - **Import and Encrypted Export**: From browsers (Chrome, Edge, Firefox and others), Bitwarden, KeePass, KeePassXC, 1Password, LastPass, Dashlane, Proton Pass, Apple Passwords and Google Authenticator; password-protected `.faraday` archives
 - **Recent Vaults Management**: The GUI remembers recently opened vaults
 - **System Tray Integration**: Tray icon with lock, generator and exit
@@ -403,9 +403,9 @@ To install Faraday as a normal Windows app with a Start Menu shortcut, see [Wind
 - **Editing**: forms with inline validation, tags and your own custom fields. Closing with unsaved changes asks
   first. A login needs a username, a password or a two-factor secret, not all of them. Logins can hold a two-factor secret
   (base32 or an `otpauth://` link) and show the live code with a countdown.
-- **Two-factor from a QR code**: the QR button next to the two-factor secret reads a picture you paste or open. On Windows,
-  press Win+Shift+S, draw a box around the code, then press Ctrl+V in the field. The live code shows before you save.
-  Everything is read on this PC. Delete saved screenshots afterwards: see [SECURITY.md](SECURITY.md#pictures-of-qr-codes).
+- **Two-factor from a QR code**: press the QR button next to the two-factor secret. On Windows, Find on screen looks for
+  the code on all your monitors, also behind Faraday, and saves no picture. You can also paste or open a picture of the
+  code. The live code shows before you save. Everything is read on this PC. Delete pictures you saved afterwards: see [SECURITY.md](SECURITY.md#pictures-of-qr-codes).
 - **Trash**: deleted items stay for 30 days (configurable) and can be restored, together if they were deleted
   together. **Password history** on a login
   shows its last 10 passwords.

@@ -1,6 +1,6 @@
 """
-Fill the two-factor field of an item from a picture of a QR code: pasted, or
-opened from a file. Nothing is saved until the user saves the item.
+Fill the two-factor field of an item from a QR code: found on the screen, or in
+a picture that is pasted or opened from a file. Nothing is saved until the user saves the item.
 """
 
 import os
@@ -15,7 +15,7 @@ from ...models.merge import same_totp
 from ...transfer import authenticator
 from ...transfer.importers import PICTURES
 from .. import icons, theme
-from ..services import qr
+from ..services import qr, screen
 from ..services.workers import run_async
 from ..widgets.common import alive, button, clear_layout, icon_button, label
 from ..widgets.dialogs import FaradayDialog, confirm
@@ -24,6 +24,7 @@ from ..widgets.live_code import LiveCode
 PICTURE_FILTER = f"Pictures ({PICTURES})"
 NO_PICTURE = "There is no picture on the clipboard. Take a screenshot of the QR code first."
 NO_CODE = "No QR code found. Make sure all of it is in the picture, with some space around it."
+NOT_ON_SCREEN = "No QR code found on the screen. Zoom in or move it beside Faraday, then try again."
 
 
 class PickCodeDialog(FaradayDialog):
@@ -92,10 +93,21 @@ class QrInput(QObject):
 
     def _menu(self):
         menu = QMenu(self.editor)
+        if screen.available():
+            menu.addAction(icons.icon("monitor", None, 16), "Find on screen", self.screen)
         menu.addAction(icons.icon("copy", None, 16), "Paste picture", self.paste)
         menu.addAction(icons.icon("folder-open", None, 16), "Open picture", self.open)
         menu.exec(self.button.mapToGlobal(QPoint(0, self.button.height() + 4)))
         menu.deleteLater()
+
+    def screen(self):
+        if not self.button.isEnabled():
+            return  # still busy with the last one
+        pictures = screen.pictures()
+        if pictures:
+            self._read(lambda: [text for image in pictures for text in qr.read(image)], on_screen=True)
+        else:
+            self._say("The screen could not be read. Take a screenshot of the QR code and paste that.", "error")
 
     def paste(self):
         image = self.editor.ctx.clipboard.picture()
@@ -115,7 +127,7 @@ class QrInput(QObject):
     def _say(self, text: str, role: str):
         self.editor.say(self.key, text, role)
 
-    def _read(self, work, pasted: QImage = None):
+    def _read(self, work, pasted: Optional[QImage] = None, on_screen: bool = False):
         if not self.button.isEnabled():
             return  # still busy with the last one
         self.field.edit.setFocus()  # switching the button off would move the focus on to the next field
@@ -125,7 +137,7 @@ class QrInput(QObject):
         def done(texts):
             if self._open():
                 self.button.setEnabled(True)
-                self._found(texts, pasted)
+                self._found(texts, pasted, on_screen)
 
         def failed(exc):
             if self._open():
@@ -137,7 +149,7 @@ class QrInput(QObject):
         if self._open() and not self.button.isEnabled():
             self._say("Reading the picture...", "muted")
 
-    def _found(self, texts: List[str], pasted):
+    def _found(self, texts: List[str], pasted, on_screen):
         try:
             found = authenticator.read(texts)
         except ValueError as exc:
@@ -146,7 +158,7 @@ class QrInput(QObject):
         if found.exported:
             self._say("This is a Google Authenticator export. Read it in Tools, Import and export.", "error")
         elif not texts:
-            self._say(NO_CODE, "error")
+            self._say(NOT_ON_SCREEN if on_screen else NO_CODE, "error")
         elif not found.codes:
             self._say(f"Cannot use {found.skipped[0]}." if found.skipped else "The QR code is not a two-factor code.",
                       "error")
@@ -158,9 +170,9 @@ class QrInput(QObject):
                 if pick.exec() != QDialog.Accepted or not self._open():
                     return
                 code = pick.code
-            self._use(code, pasted)
+            self._use(code, pasted, on_screen)
 
-    def _use(self, code: authenticator.Code, pasted):
+    def _use(self, code: authenticator.Code, pasted, on_screen):
         old = self.field.text().strip()
         if old and not same_totp(old, code.link):
             if not confirm(self.editor, "Replace the two-factor secret?",
@@ -172,4 +184,5 @@ class QrInput(QObject):
                                if self.editor.spec.type_id == "credential" else {"service_name": code.name})
         if pasted is not None:
             self.editor.ctx.clipboard.clear_picture(pasted)
-        self._say("Code read. Delete saved QR pictures: they hold the secret.", "success")
+        self._say("Code found on the screen. Nothing was saved as a picture." if on_screen else
+                  "Code read. Delete saved QR pictures: they hold the secret.", "success")

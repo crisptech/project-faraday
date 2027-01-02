@@ -2,6 +2,14 @@
 
 All entries are newest-first. Project Faraday is developed and maintained by Crisp Tech (MIT licensed).
 
+## Version 4.6.0 - January 1, 2027
+
+Faraday finds a two-factor QR code on the screen by itself. Vaults keep the same format (version 1), and 4.5.0 opens them too.
+
+- **Find on screen (Windows)**: press the QR button next to a two-factor secret and choose Find on screen. Faraday looks at all monitors, also behind its own window, and fills in the code. Before, you had to take a screenshot, and the Snipping Tool kept a copy of it with the secret inside.
+- It looks only when you choose it, once. The picture stays in memory and is never saved. Other QR codes on the screen are ignored.
+- On Windows older than version 2004, Faraday turns see-through for a moment while it looks.
+
 ## Version 4.5.0 - December 31, 2026
 
 Two-factor codes from a picture of the QR code. Vaults keep the same format (version 1), and 4.4.0 opens them too.

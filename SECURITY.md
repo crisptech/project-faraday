@@ -205,6 +205,7 @@ Items in the trash and earlier passwords stay in the vault, encrypted like every
 A picture of a two-factor QR code holds the secret itself: whoever has the picture can make your codes.
 
 - **Faraday reads it on this PC**, with the zxing-cpp library and without the network. The picture is not stored in the vault.
+- **Find on screen leaves no picture behind.** Faraday looks at all monitors once, when you choose it. What it sees stays in memory until it is read, and never goes to a file, the clipboard or the log. Only two-factor codes are used.
 - **What it cleans up**: a pasted picture is taken off the clipboard once its code is read, unless something else is there by then. After importing picture files, Faraday offers to securely delete them.
 - **What it cannot clean up**: Windows clipboard history (Win+V) and cloud clipboard keep a copy if they are on. The Windows 11 Snipping Tool also saves screenshots in Pictures, Screenshots by itself. Phones and cloud photo apps keep and sync theirs. Delete those copies yourself, also from the recycle bin.
 - **Pictures are not trusted**: Faraday opens only PNG, JPEG, BMP, WebP and GIF, at most 20 MB and 50 megapixels, and checks this before decoding. Messages and the diagnostic log never repeat what a code says.

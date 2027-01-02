@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Encrypted files: never touch their bytes
+*.vault binary
+*.enc binary

@@ -132,6 +132,8 @@ $RECYCLE.BIN/
 
 # ---- Test fixtures: throwaway vaults with a published test password ----
 !tests/fixtures/*.vault
+!tests/fixtures/*.vault.attachments/
+!tests/fixtures/*.vault.attachments/*.enc
 
 # ---- Marketing drafts (kept local) ----
 promo/
